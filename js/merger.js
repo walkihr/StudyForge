@@ -1,18 +1,85 @@
 /**
- * Validates incoming course JSON (full or partial chunk) and merges it
+ * Validates incoming course JSON (full or partial chunk), auto-repairs
+ * common AI formatting issues (unescaped LaTeX, raw newlines), and merges
  * deterministically into an existing course without losing user progress.
  */
 
-export function parseAndValidateCourseJson(rawText) {
-  let cleaned = rawText.trim();
-  // Strip accidental markdown fences if an AI includes them
-  if (cleaned.startsWith("```")) {
-    cleaned = cleaned.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+const LATEX_TRICKY_CMDS = /^(?:frac|forall|fbox|beta|bar|binom|begin|big|bf|text|times|theta|tau|tan|tilde|to|triangle|top|rightarrow|right|rho|rangle|neq|nu|nabla|not|natural|newline|nexists)\b/;
+
+export function repairAiJson(rawText) {
+  let s = rawText.trim();
+  const fenceMatch = s.match(/^```(?:json)?\s*\n?([\s\S]*?)\n?\s*```$/i);
+  if (fenceMatch) {
+    s = fenceMatch[1].trim();
+  } else if (s.startsWith("```")) {
+    s = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
   }
+
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (!inString) {
+      if (ch === '"') inString = true;
+      out += ch;
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = false;
+      out += ch;
+      continue;
+    }
+    if (ch === "\r") {
+      if (s[i + 1] === "\n") i++;
+      out += "\\n";
+      continue;
+    }
+    if (ch === "\n") {
+      out += "\\n";
+      continue;
+    }
+    if (ch === "\t") {
+      out += "\\t";
+      continue;
+    }
+    if (ch === "\\") {
+      const next = s[i + 1] || "";
+      if (next === "\\") {
+        out += "\\\\";
+        i++;
+        continue;
+      }
+      if (next === '"' || next === "/" || (next === "u" && /^[0-9a-fA-F]{4}/.test(s.slice(i + 2, i + 6)))) {
+        out += "\\" + next;
+        i++;
+        continue;
+      }
+      if (next === "b" || next === "f" || next === "n" || next === "r" || next === "t") {
+        const rest = s.slice(i + 1);
+        if (LATEX_TRICKY_CMDS.test(rest)) {
+          out += "\\\\";
+          continue;
+        }
+        out += "\\" + next;
+        i++;
+        continue;
+      }
+      out += "\\\\";
+      continue;
+    }
+    out += ch;
+  }
+
+  return out.replace(/,\s*([}\]])/g, "$1");
+}
+
+export function parseAndValidateCourseJson(rawText) {
+  const repaired = repairAiJson(rawText);
 
   let data;
   try {
-    data = JSON.parse(cleaned);
+    data = JSON.parse(repaired);
   } catch (err) {
     throw new Error(`Invalid JSON syntax: ${err.message}`);
   }
@@ -44,7 +111,6 @@ export function parseAndValidateCourseJson(rawText) {
     examQuestions: Array.isArray(data.examQuestions) ? data.examQuestions : []
   };
 
-  // Validate IDs on every collection item
   const collections = ["topics", "learningPath", "flashcards", "formulas", "examQuestions"];
   for (const col of collections) {
     for (const [idx, item] of normalized[col].entries()) {
