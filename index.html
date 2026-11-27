@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyForge — Interactive Learning Platform</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#7c5cff" />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+
+  <!-- KaTeX (Math Rendering) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js" integrity="sha384-bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz" crossorigin="anonymous"></script>
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button class="brand" id="nav-home-btn" type="button">
+        <span class="brand-logo">⚡</span>
+        <span class="brand-name" data-i18n="appTitle">StudyForge</span>
+      </button>
+
+      <nav class="nav-actions">
+        <button class="btn btn-ghost" id="nav-courses-btn" data-i18n="navCourses">Courses</button>
+        <button class="btn btn-ghost" id="nav-stats-btn" data-i18n="navStats">Analytics</button>
+        <button class="btn btn-secondary" id="nav-import-btn" data-i18n="navImport">Import / Merge JSON</button>
+        <button class="btn btn-ghost sync-pill" id="nav-sync-btn" title="Cloud Sync">
+          <span class="sync-dot offline" id="sync-dot"></span>
+          <span id="sync-label">Local</span>
+        </button>
+        <button class="btn btn-ghost lang-btn" id="lang-toggle-btn" title="Switch Language">EN / DE</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app-root" class="container"></main>
+
+  <!-- Import / Merge Modal -->
+  <div class="modal-backdrop hidden" id="import-modal">
+    <div class="modal card">
+      <div class="modal-header">
+        <h2 data-i18n="importModalTitle">Import or Merge Course JSON</h2>
+        <button class="icon-btn" data-close-modal="import-modal">✕</button>
+      </div>
+      <p class="muted" data-i18n="importHint"></p>
+      <div class="row-gap">
+        <label class="btn btn-secondary file-label">
+          <span data-i18n="uploadFile">Choose .json File</span>
+          <input type="file" id="import-file-input" accept=".json,application/json" hidden />
+        </label>
+        <button class="btn btn-ghost" id="import-sample-btn" data-i18n="loadDemo">Load Demo Course</button>
+      </div>
+      <textarea id="import-textarea" rows="9" data-i18n-placeholder="pasteJsonPlaceholder"></textarea>
+      <div id="import-preview-box" class="preview-box hidden"></div>
+      <div id="import-error-box" class="error-box hidden"></div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="preview-merge-btn" data-i18n="previewMerge">Validate & Preview Merge</button>
+        <button class="btn btn-primary hidden" id="apply-import-btn" data-i18n="applyImport">Confirm Import / Merge</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase Cloud Sync Modal -->
+  <div class="modal-backdrop hidden" id="sync-modal">
+    <div class="modal card">
+      <div class="modal-header">
+        <h2 data-i18n="syncModalTitle">Cross-Device Cloud Sync (Firebase)</h2>
+        <button class="icon-btn" data-close-modal="sync-modal">✕</button>
+      </div>
+      <div id="sync-status-banner" class="preview-box"></div>
+
+      <div id="sync-auth-form">
+        <div class="field">
+          <label data-i18n="syncEmail">Email</label>
+          <input type="email" id="sync-email" placeholder="you@example.com" />
+        </div>
+        <div class="field">
+          <label data-i18n="syncPassword">Password</label>
+          <input type="password" id="sync-password" placeholder="••••••••" />
+        </div>
+        <div class="row-gap">
+          <button class="btn btn-primary" id="sync-signin-btn" data-i18n="syncSignIn">Sign In</button>
+          <button class="btn btn-secondary" id="sync-signup-btn" data-i18n="syncSignUp">Create Account</button>
+        </div>
+      </div>
+
+      <div id="sync-connected-actions" class="row-gap hidden">
+        <button class="btn btn-secondary" id="sync-now-btn" data-i18n="syncNow">Force Sync Now</button>
+        <button class="btn btn-danger" id="sync-signout-btn" data-i18n="syncSignOut">Sign Out</button>
+      </div>
+
+      <hr class="divider" />
+      <div class="field">
+        <label data-i18n="syncConfigLabel">Firebase Config JSON</label>
+        <textarea id="sync-config-input" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'></textarea>
+      </div>
+      <div id="sync-error-box" class="error-box hidden"></div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="save-firebase-config-btn" data-i18n="saveConfig">Save Config & Connect</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
