@@ -20,11 +20,11 @@ function defaultProgress() {
   return {
     lang: "en",
     xp: 0,
-    completedNodes: {},   // { [courseId]: { [nodeId]: timestamp } }
-    flashcards: {},       // { [courseId]: { [cardId]: srsState } }
-    topicStats: {},       // { [courseId]: { [topicId]: { correct, total } } }
-    examHistory: [],      // [{ id, courseId, date, mode, earned, total, pct, durationSec }]
-    daily: {},            // { "YYYY-MM-DD": { xp, minutes, reviews, answered, byMode } }
+    completedNodes: {},
+    flashcards: {},
+    topicStats: {},
+    examHistory: [],
+    daily: {},
     updatedAt: 0
   };
 }
@@ -34,9 +34,9 @@ class Store {
     this.courses = this.loadLocal(LOCAL_COURSES_KEY, {});
     this.progress = { ...defaultProgress(), ...this.loadLocal(LOCAL_PROGRESS_KEY, {}) };
     this.ui = {
-      view: "landing", // "landing" | "course" | "stats"
+      view: "landing",
       courseId: null,
-      tab: "path",     // "path" | "cards" | "formulas" | "exam"
+      tab: "path",
       activeNodeId: null
     };
     this.listeners = new Set();
@@ -73,7 +73,6 @@ class Store {
         this.emit();
       },
       onRemoteProgress: (remote) => {
-        // Apply remote if newer or if local is empty
         if ((remote?.updatedAt || 0) > (this.progress.updatedAt || 0)) {
           this.progress = { ...defaultProgress(), ...remote };
           this.saveLocal();
@@ -81,7 +80,6 @@ class Store {
         }
       },
       onRemoteEmptyProgress: () => {
-        // First-time sign-in with local progress: upload local state
         if (this.progress.xp > 0 || Object.keys(this.progress.daily).length > 0) {
           pushProgressCloud(this.progress).catch(console.warn);
         }
@@ -114,10 +112,10 @@ class Store {
     }
   }
 
-  touchProgress(scheduleCloud = true) {
+  touchProgress(scheduleCloud = true, emitRender = true) {
     this.progress.updatedAt = Date.now();
     this.saveLocal();
-    this.emit();
+    if (emitRender) this.emit();
     if (scheduleCloud) {
       clearTimeout(this.syncTimer);
       this.syncTimer = setTimeout(() => {
@@ -144,12 +142,12 @@ class Store {
     const d = this.ensureToday();
     d.minutes += 1;
     if (d.byMode && mode in d.byMode) d.byMode[mode] += 1;
-    this.touchProgress();
+    this.touchProgress(true, false);
   }
 
   setLanguage(lang) {
     this.progress.lang = lang;
-    this.touchProgress();
+    this.touchProgress(true, true);
   }
 
   upsertCourse(courseObj) {
@@ -170,7 +168,7 @@ class Store {
       this.ui.courseId = null;
     }
     deleteCourseCloud(courseId).catch(console.warn);
-    this.touchProgress();
+    this.touchProgress(true, true);
   }
 
   completePathNode(courseId, nodeId, xpGain = 50) {
@@ -182,7 +180,7 @@ class Store {
     const d = this.ensureToday();
     d.xp += earned;
     d.byMode.path = (d.byMode.path || 0) + 1;
-    this.touchProgress();
+    this.touchProgress(true, false);
     return earned;
   }
 
@@ -195,7 +193,7 @@ class Store {
     d.xp += rating >= 3 ? 10 : 5;
     d.byMode.cards = (d.byMode.cards || 0) + 1;
     this.progress.xp += rating >= 3 ? 10 : 5;
-    this.touchProgress();
+    this.touchProgress(true, false);
   }
 
   recordQuestionOutcome(courseId, topicId, isCorrect) {
@@ -211,12 +209,12 @@ class Store {
       d.xp += 15;
       this.progress.xp += 15;
     }
-    this.touchProgress();
+    this.touchProgress(true, false);
   }
 
   recordExamResult(courseId, mode, earned, total, durationSec) {
     const pct = total > 0 ? Math.round((earned / total) * 100) : 0;
-    this.progress.examHistory.push({
+    const entry = {
       id: `res-${Date.now()}`,
       courseId,
       date: Date.now(),
@@ -225,18 +223,28 @@ class Store {
       total,
       pct,
       durationSec
-    });
+    };
+    this.progress.examHistory.push(entry);
     const d = this.ensureToday();
     d.xp += Math.round(earned * 5);
     d.byMode.exam = (d.byMode.exam || 0) + 1;
     this.progress.xp += Math.round(earned * 5);
-    this.touchProgress();
+    this.touchProgress(true, false);
+    return entry.id;
+  }
+
+  updateExamResult(resultId, earned, total) {
+    const entry = this.progress.examHistory.find((e) => e.id === resultId);
+    if (!entry) return;
+    entry.earned = earned;
+    entry.total = total;
+    entry.pct = total > 0 ? Math.round((earned / total) * 100) : 0;
+    this.touchProgress(true, false);
   }
 
   getStreakDays() {
     let streak = 0;
     const cursor = new Date();
-    // If today has no activity yet, check starting from yesterday
     if (!this.progress.daily[todayKey(cursor)]) {
       cursor.setDate(cursor.getDate() - 1);
     }
