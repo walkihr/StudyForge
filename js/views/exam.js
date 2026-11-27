@@ -6,15 +6,16 @@ export function renderExamView(container, courseObj, store) {
   const cid = courseObj.course.id;
   const allQuestions = courseObj.examQuestions || [];
 
-  let phase = "setup"; // "setup" | "active" | "summary"
-  let mode = "practice"; // "practice" | "simulation"
+  let phase = "setup";
+  let mode = "practice";
   let topicFilter = "all";
   let diffFilter = "all";
   let sessionQs = [];
-  let answers = {}; // { [qid]: { selected: Set, numeric: "", openText: "", checked: bool, selfScore: number|null } }
+  let answers = {};
   let startTime = 0;
   let timerInterval = null;
   let lastSummary = null;
+  let lastResultId = null;
 
   function cleanupTimer() {
     if (timerInterval) clearInterval(timerInterval);
@@ -33,6 +34,7 @@ export function renderExamView(container, courseObj, store) {
       answers[q.id] = { selected: new Set(), numeric: "", openText: "", checked: false, selfScore: null };
     }
     startTime = Date.now();
+    lastResultId = null;
     phase = "active";
     draw();
   }
@@ -55,22 +57,29 @@ export function renderExamView(container, courseObj, store) {
     return ans.selected.has(q.correctIndex) ? pts : 0;
   }
 
-  function finishExam() {
-    cleanupTimer();
-    const durationSec = Math.round((Date.now() - startTime) / 1000);
+  function computeTotals() {
     let earned = 0;
     let total = 0;
     for (const q of sessionQs) {
+      total += q.points || 1;
+      earned += gradeQuestion(q, answers[q.id]);
+    }
+    return { earned, total, pct: total ? Math.round((earned / total) * 100) : 0 };
+  }
+
+  function finishExam() {
+    cleanupTimer();
+    const durationSec = Math.round((Date.now() - startTime) / 1000);
+    for (const q of sessionQs) {
       const pts = q.points || 1;
-      total += pts;
       const g = gradeQuestion(q, answers[q.id]);
-      earned += g;
-      if (mode === "simulation") {
+      if (mode === "simulation" && q.questionType !== "open") {
         store.recordQuestionOutcome(cid, q.topicId, g >= pts * 0.5);
       }
     }
-    store.recordExamResult(cid, mode, earned, total, durationSec);
-    lastSummary = { earned, total, pct: total ? Math.round((earned / total) * 100) : 0, durationSec };
+    const totals = computeTotals();
+    lastResultId = store.recordExamResult(cid, mode, totals.earned, totals.total, durationSec);
+    lastSummary = { ...totals, durationSec };
     phase = "summary";
     draw();
   }
@@ -134,7 +143,7 @@ export function renderExamView(container, courseObj, store) {
     container.innerHTML = `
       <div class="lesson-shell">
         ${summaryBanner}
-        ${sessionQs.map((q, idx) => renderExamQuestionCard(q, idx, answers[q.id], revealAll, lang)).join("")}
+        ${sessionQs.map((q, idx) => renderExamQuestionCard(q, idx, answers[q.id], mode, revealAll, lang)).join("")}
       </div>
     `;
     typesetMath(container);
@@ -170,10 +179,10 @@ export function renderExamView(container, courseObj, store) {
     });
 
     container.querySelectorAll("[data-ex-num]").forEach((inp) => {
-      inp.addEventListener("input", (e) => { answers[inp.dataset.exNum].numeric = e.target.value; });
+      inp.addEventListener("input", () => { answers[inp.dataset.exNum].numeric = inp.value; });
     });
     container.querySelectorAll("[data-ex-open]").forEach((inp) => {
-      inp.addEventListener("input", (e) => { answers[inp.dataset.exOpen].openText = e.target.value; });
+      inp.addEventListener("input", () => { answers[inp.dataset.exOpen].openText = inp.value; });
     });
 
     container.querySelectorAll("[data-ex-check]").forEach((btn) => {
@@ -195,9 +204,17 @@ export function renderExamView(container, courseObj, store) {
         const [qid, fracStr] = btn.dataset.selfGrade.split(":");
         const q = sessionQs.find((x) => x.id === qid);
         const frac = Number(fracStr);
+        const firstSelfGrade = answers[qid].selfScore === null;
         answers[qid].selfScore = (q.points || 1) * frac;
         answers[qid].checked = true;
-        store.recordQuestionOutcome(cid, q.topicId, frac >= 0.5);
+        if (firstSelfGrade) {
+          store.recordQuestionOutcome(cid, q.topicId, frac >= 0.5);
+        }
+        if (phase === "summary" && lastResultId) {
+          const totals = computeTotals();
+          lastSummary = { ...lastSummary, ...totals };
+          store.updateExamResult(lastResultId, totals.earned, totals.total);
+        }
         draw();
       });
     });
@@ -206,7 +223,7 @@ export function renderExamView(container, courseObj, store) {
   draw();
 }
 
-function renderExamQuestionCard(q, idx, ans, revealAll, lang) {
+function renderExamQuestionCard(q, idx, ans, mode, revealAll, lang) {
   const showSol = revealAll || ans.checked;
   const pts = q.points || 1;
   const diffClass = q.difficulty === "hard" ? "badge-red" : q.difficulty === "medium" ? "badge-amber" : "badge-green";
@@ -220,7 +237,7 @@ function renderExamQuestionCard(q, idx, ans, revealAll, lang) {
       </div>
     `;
   } else if (q.questionType === "open") {
-    inputHtml = `<textarea rows="4" data-ex-open="${q.id}" placeholder="Notizen / Rechenweg...">${escapeHtml(ans.openText)}</textarea>`;
+    inputHtml = `<textarea rows="4" data-ex-open="${q.id}" placeholder="Notizen / Rechenweg..." ${revealAll ? "disabled" : ""}>${escapeHtml(ans.openText)}</textarea>`;
   } else {
     inputHtml = (q.options || []).map((opt, oi) => {
       let cls = "option-btn";
@@ -232,7 +249,7 @@ function renderExamQuestionCard(q, idx, ans, revealAll, lang) {
         if (isCorrectOpt) cls += " correct";
         else if (ans.selected.has(oi)) cls += " wrong";
       }
-      return `<button class="${cls}" data-ex-opt="${q.id}:${oi}">${renderRichText(opt)}</button>`;
+      return `<button class="${cls}" data-ex-opt="${q.id}:${oi}" ${showSol ? "disabled" : ""}>${renderRichText(opt)}</button>`;
     }).join("");
   }
 
@@ -251,14 +268,18 @@ function renderExamQuestionCard(q, idx, ans, revealAll, lang) {
        </div>`
     : "";
 
-  const solHtml = showSol
-    ? `<div class="feedback-box mt-2">
-         <strong>Musterlösung${q.questionType === "numeric" ? ` (${q.correctAnswer}${q.unit ? " " + q.unit : ""})` : ""}:</strong>
-         <div class="mt-1">${renderRichText(q.modelSolution || "")}</div>
-         ${rubricHtml}
-         ${selfGradeHtml}
-       </div>`
-    : `<button class="btn btn-secondary btn-sm mt-2" data-ex-check="${q.id}">${q.questionType === "open" ? t(lang, "showSolution") : t(lang, "checkAnswer")}</button>`;
+  let actionHtml = "";
+  if (showSol) {
+    actionHtml = `
+      <div class="feedback-box mt-2">
+        <strong>Musterlösung${q.questionType === "numeric" ? ` (${q.correctAnswer}${q.unit ? " " + q.unit : ""})` : ""}:</strong>
+        <div class="mt-1">${renderRichText(q.modelSolution || "")}</div>
+        ${rubricHtml}
+        ${selfGradeHtml}
+      </div>`;
+  } else if (mode === "practice") {
+    actionHtml = `<button class="btn btn-secondary btn-sm mt-2" data-ex-check="${q.id}">${q.questionType === "open" ? t(lang, "showSolution") : t(lang, "checkAnswer")}</button>`;
+  }
 
   return `
     <article class="card" style="margin-bottom:16px;">
@@ -271,7 +292,7 @@ function renderExamQuestionCard(q, idx, ans, revealAll, lang) {
       </div>
       <div>${renderRichText(q.prompt)}</div>
       <div class="mt-2">${inputHtml}</div>
-      ${solHtml}
+      ${actionHtml}
     </article>
   `;
 }
