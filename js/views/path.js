@@ -1,5 +1,5 @@
 import { t } from "../i18n.js";
-import { renderRichText, typesetMath } from "../render.js";
+import { renderRichText, typesetMath, escapeHtml } from "../render.js";
 
 export function renderPathView(container, courseObj, store) {
   const lang = store.progress.lang;
@@ -81,14 +81,14 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
 
   function draw() {
     const step = steps[stepIdx];
-    const pct = Math.round(((stepIdx + 1) / Math.max(1, steps.length)) * 100);
-    let bodyHtml = "";
-
     if (!step) {
       store.ui.activeNodeId = null;
       renderPathView(container, courseObj, store);
       return;
     }
+
+    const pct = Math.round(((stepIdx + 1) / Math.max(1, steps.length)) * 100);
+    let bodyHtml = "";
 
     if (step.type === "concept") {
       bodyHtml = `
@@ -158,9 +158,15 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
       });
     });
 
-    container.querySelector("#step-numeric-input")?.addEventListener("input", (e) => {
-      numericVal = e.target.value;
-    });
+    const numInp = container.querySelector("#step-numeric-input");
+    if (numInp) {
+      numInp.addEventListener("input", (e) => { numericVal = e.target.value; });
+      numInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !checkSubmitted) {
+          container.querySelector("#lesson-check-btn")?.click();
+        }
+      });
+    }
 
     container.querySelector("#lesson-check-btn")?.addEventListener("click", () => {
       checkSubmitted = true;
@@ -207,7 +213,7 @@ function renderCheckStep(step, lang, selectedIndices, numericVal, submitted) {
   let inputHtml = "";
 
   if (step.questionType === "numeric") {
-    inputHtml = `<input type="text" id="step-numeric-input" value="${numericVal.replaceAll('"', "&quot;")}" placeholder="${t(lang, "enterNumber")}" ${submitted ? "disabled" : ""} />`;
+    inputHtml = `<input type="text" id="step-numeric-input" value="${escapeHtml(numericVal)}" placeholder="${t(lang, "enterNumber")}" ${submitted ? "disabled" : ""} />`;
   } else {
     const hint = step.questionType === "multi" ? `<p class="muted" style="font-size:0.82rem;">${t(lang, "selectAllApply")}</p>` : "";
     const options = (step.options || []).map((opt, idx) => {
@@ -220,14 +226,19 @@ function renderCheckStep(step, lang, selectedIndices, numericVal, submitted) {
         if (isCorrectOpt) cls += " correct";
         else if (selectedIndices.has(idx)) cls += " wrong";
       }
-      return `<button class="${cls}" data-opt-idx="${idx}">${renderRichText(opt)}</button>`;
+      return `<button class="${cls}" data-opt-idx="${idx}" ${submitted ? "disabled" : ""}>${renderRichText(opt)}</button>`;
     }).join("");
     inputHtml = hint + options;
   }
 
+  const expectedNumericNote = submitted && !isOk && step.questionType === "numeric"
+    ? `<div class="mt-1"><strong>Expected:</strong> <code>${step.correctAnswer}</code></div>`
+    : "";
+
   const feedback = submitted
     ? `<div class="feedback-box ${isOk ? "ok" : "bad"}">
         <strong>${isOk ? t(lang, "correctMsg") : t(lang, "incorrectMsg")}</strong>
+        ${expectedNumericNote}
         <div class="mt-1">${renderRichText(step.explanation || "")}</div>
       </div>`
     : "";
