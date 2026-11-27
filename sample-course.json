@@ -1,0 +1,191 @@
+{
+  "schemaVersion": "1.0",
+  "course": {
+    "id": "stochastik-101",
+    "title": "Stochastik & Statistik",
+    "subtitle": "Wahrscheinlichkeit, Bedingte Ereignisse & Verteilungen",
+    "icon": "🎲",
+    "accentColor": "#7c5cff",
+    "language": "de"
+  },
+  "topics": [
+    {
+      "id": "ch01-basics",
+      "order": 1,
+      "title": "Grundlagen & Axiome",
+      "description": "Ergebnisraum, Laplace-Experimente und Kolmogorow-Axiome"
+    },
+    {
+      "id": "ch02-conditional",
+      "order": 2,
+      "title": "Bedingte Wahrscheinlichkeit & Bayes",
+      "description": "Unabhängigkeit, totale Wahrscheinlichkeit und Satz von Bayes"
+    }
+  ],
+  "learningPath": [
+    {
+      "id": "lp-ch01-01",
+      "topicId": "ch01-basics",
+      "order": 1,
+      "title": "Laplace & Gegenwahrscheinlichkeit",
+      "estimatedMinutes": 5,
+      "xp": 50,
+      "steps": [
+        {
+          "type": "concept",
+          "title": "Der Laplace-Raum",
+          "body": "Bei einem **Laplace-Experiment** haben alle Elementarereignisse im endlichen Ergebnisraum $\\Omega$ dieselbe Wahrscheinlichkeit:\n\n$$P(A) = \\frac{|A|}{|\\Omega|} = \\frac{\\text{Anzahl günstiger Ergebnisse}}{\\text{Anzahl möglicher Ergebnisse}}$$"
+        },
+        {
+          "type": "interactive_reveal",
+          "title": "Mindestens-einmal-Trick",
+          "body": "Ein fairer Würfel wird **3-mal** geworfen. Wie berechnet man am schnellsten die Wahrscheinlichkeit, **mindestens eine 6** zu werfen?",
+          "revealLabel": "Intuition aufdecken",
+          "revealBody": "Statt alle Fälle mit 1, 2 oder 3 Sechsen einzeln zu zählen, nutzt man das **Gegenereignis** $\\overline{A}$ („keine einzige 6“):\n\n$$P(A) = 1 - P(\\overline{A}) = 1 - \\left(\\frac{5}{6}\\right)^3 = 1 - \\frac{125}{216} \\approx 0{,}4213$$"
+        },
+        {
+          "type": "check",
+          "questionType": "numeric",
+          "prompt": "Zwei faire Münzen werden geworfen. Wie groß ist die Wahrscheinlichkeit für **mindestens einmal Zahl**? (Gib eine Dezimalzahl an, z. B. 0.5)",
+          "correctAnswer": 0.75,
+          "tolerance": 0.01,
+          "explanation": "Gegenereignis ist zweimal Kopf: $P(\\text{KK}) = 0.5^2 = 0.25$. Somit gilt $1 - 0.25 = 0.75$."
+        }
+      ]
+    },
+    {
+      "id": "lp-ch02-01",
+      "topicId": "ch02-conditional",
+      "order": 2,
+      "title": "Bedingte Wahrscheinlichkeit & Bayes",
+      "estimatedMinutes": 6,
+      "xp": 60,
+      "steps": [
+        {
+          "type": "concept",
+          "title": "Den Ergebnisraum einschränken",
+          "body": "Wenn wir wissen, dass $B$ bereits eingetreten ist ($P(B) > 0$), schrumpft unser relevanter Raum auf $B$:\n\n$$P(A \\mid B) = \\frac{P(A \\cap B)}{P(B)}$$"
+        },
+        {
+          "type": "check",
+          "questionType": "mcq",
+          "prompt": "Wann sind zwei Ereignisse $A$ und $B$ **stochastisch unabhängig**?",
+          "options": [
+            "Wenn $A \\cap B = \\emptyset$",
+            "Wenn $P(A \\cap B) = P(A) \\cdot P(B)$",
+            "Wenn $P(A) + P(B) = 1$",
+            "Wenn $P(A \\mid B) = 0$"
+          ],
+          "correctIndex": 1,
+          "explanation": "Stochastische Unabhängigkeit bedeutet $P(A \\cap B) = P(A)\\cdot P(B)$ (bzw. $P(A\\mid B) = P(A)$). Disjunktheit ($A\\cap B = \\emptyset$) ist etwas völlig anderes!"
+        }
+      ]
+    }
+  ],
+  "flashcards": [
+    {
+      "id": "fc-ch01-01",
+      "topicId": "ch01-basics",
+      "front": "Wie lauten die drei **Kolmogorow-Axiome**?",
+      "back": "1. **Nichtnegativität:** $P(A) \\ge 0$\n2. **Normierung:** $P(\\Omega) = 1$\n3. **$\\sigma$-Additivität:** Für paarweise disjunkte $A_i$ gilt $P(\\bigcup_i A_i) = \\sum_i P(A_i)$",
+      "hint": "Nichtnegativität, Normierung, Additivität",
+      "tags": ["Axiome", "Grundlagen"]
+    },
+    {
+      "id": "fc-ch01-02",
+      "topicId": "ch01-basics",
+      "front": "Wie lautet der **Additionssatz** für zwei beliebige Ereignisse $A$ und $B$?",
+      "back": "$$P(A \\cup B) = P(A) + P(B) - P(A \\cap B)$$",
+      "hint": "Überlappung nicht doppelt zählen!",
+      "tags": ["Formel", "Basis"]
+    },
+    {
+      "id": "fc-ch02-01",
+      "topicId": "ch02-conditional",
+      "front": "Wie lautet der **Satz von Bayes**?",
+      "back": "$$P(A \\mid B) = \\frac{P(B \\mid A) \\cdot P(A)}{P(B)}$$",
+      "hint": "Bedingung umdrehen",
+      "tags": ["Klausurrelevant", "Bayes"]
+    }
+  ],
+  "formulas": [
+    {
+      "id": "fm-ch01-01",
+      "topicId": "ch01-basics",
+      "title": "Allgemeiner Additionssatz",
+      "latex": "P(A \\cup B) = P(A) + P(B) - P(A \\cap B)",
+      "variables": [
+        { "symbol": "A, B", "meaning": "Beliebige Ereignisse in $\\Omega$" }
+      ],
+      "notes": "Falls $A$ und $B$ disjunkt sind, entfällt $P(A \\cap B) = 0$.",
+      "tags": ["Grundlagen"]
+    },
+    {
+      "id": "fm-ch02-01",
+      "topicId": "ch02-conditional",
+      "title": "Bedingte Wahrscheinlichkeit",
+      "latex": "P(A \\mid B) = \\frac{P(A \\cap B)}{P(B)}",
+      "variables": [
+        { "symbol": "P(A \\mid B)", "meaning": "Wahrscheinlichkeit von $A$ unter Bedingung $B$" },
+        { "symbol": "P(B)", "meaning": "Muss strikt $> 0$ sein" }
+      ],
+      "notes": "Umgestellt ergibt sich die Multiplikationsregel: $P(A \\cap B) = P(A \\mid B) \\cdot P(B)$.",
+      "tags": ["Bedingt", "Klausurrelevant"]
+    },
+    {
+      "id": "fm-ch02-02",
+      "topicId": "ch02-conditional",
+      "title": "Satz von Bayes (mit totaler Wahrscheinlichkeit)",
+      "latex": "P(A_k \\mid B) = \\frac{P(B \\mid A_k) \\cdot P(A_k)}{\\sum_{i=1}^n P(B \\mid A_i) \\cdot P(A_i)}",
+      "variables": [
+        { "symbol": "A_1, \\dots, A_n", "meaning": "Zerlegung (Partition) von $\\Omega$" }
+      ],
+      "notes": "Klassiker für Diagnosetests und Fehlerbaum-Aufgaben.",
+      "tags": ["Bayes", "Klausurrelevant"]
+    }
+  ],
+  "examQuestions": [
+    {
+      "id": "ex-ch01-01",
+      "topicId": "ch01-basics",
+      "difficulty": "easy",
+      "points": 3,
+      "questionType": "multi",
+      "prompt": "Welche der folgenden Aussagen gelten für **jedes** Wahrscheinlichkeitsmaß $P$? (Mehrere Antworten möglich)",
+      "options": [
+        "$P(\\emptyset) = 0$",
+        "$P(\\overline{A}) = 1 - P(A)$",
+        "Wenn $P(A) = 0$, dann ist $A = \\emptyset$",
+        "Wenn $A \\subseteq B$, dann ist $P(A) \\le P(B)$"
+      ],
+      "correctIndices": [0, 1, 3],
+      "modelSolution": "Aussagen 1, 2 und 4 folgen direkt aus den Kolmogorow-Axiomen. Aussage 3 ist falsch: Bei stetigen Verteilungen hat ein einzelner Punkt Wahrscheinlichkeit $0$, ist aber nicht die leere Menge."
+    },
+    {
+      "id": "ex-ch02-01",
+      "topicId": "ch02-conditional",
+      "difficulty": "hard",
+      "points": 6,
+      "questionType": "numeric",
+      "prompt": "Eine Krankheit tritt bei $1\\%$ der Bevölkerung auf ($P(K) = 0.01$). Ein Test erkennt Erkrankte mit $95\\%$ Wahrscheinlichkeit ($P(+\\mid K) = 0.95$) und liefert bei Gesunden in $5\\%$ der Fälle ein falsch-positives Ergebnis ($P(+\\mid \\overline{K}) = 0.05$). Wie groß ist $P(K \\mid +)$ auf **3 Nachkommastellen** gerundet?",
+      "correctAnswer": 0.161,
+      "tolerance": 0.005,
+      "unit": "",
+      "modelSolution": "Mit dem Satz von Bayes:\n$$P(+) = 0.95 \\cdot 0.01 + 0.05 \\cdot 0.99 = 0.0095 + 0.0495 = 0.059$$\n$$P(K \\mid +) = \\frac{0.0095}{0.059} \\approx 0.1610$$"
+    },
+    {
+      "id": "ex-ch02-02",
+      "topicId": "ch02-conditional",
+      "difficulty": "medium",
+      "points": 5,
+      "questionType": "open",
+      "prompt": "Beweisen Sie mithilfe der Definition der bedingten Wahrscheinlichkeit, dass aus der Unabhängigkeit von $A$ und $B$ auch die Unabhängigkeit von $A$ und $\\overline{B}$ folgt.",
+      "modelSolution": "Es gilt $A = (A \\cap B) \\cup (A \\cap \\overline{B})$ als disjunkte Zerlegung. Daher:\n$$P(A \\cap \\overline{B}) = P(A) - P(A \\cap B)$$\nDa $A$ und $B$ unabhängig sind, gilt $P(A \\cap B) = P(A)\\cdot P(B)$:\n$$P(A \\cap \\overline{B}) = P(A) - P(A)P(B) = P(A)(1 - P(B)) = P(A)\\cdot P(\\overline{B})$$\nDamit sind $A$ und $\\overline{B}$ unabhängig.",
+      "rubric": [
+        "2 Pkt: Disjunkte Zerlegung P(A) = P(A∩B) + P(A∩B̄)",
+        "1 Pkt: Einsetzen von P(A∩B) = P(A)·P(B)",
+        "2 Pkt: Ausklammern von P(A) und Umformung zu P(A)·P(B̄)"
+      ]
+    }
+  ]
+}
