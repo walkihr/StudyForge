@@ -16,7 +16,6 @@ export function parseLooseFirebaseConfig(raw) {
   try {
     return JSON.parse(txt);
   } catch {
-    // Also accept raw JS object snippet from Firebase Console
     const objMatch = txt.match(/\{[\s\S]*\}/);
     if (!objMatch) throw new Error("Invalid Firebase config format.");
     const jsonified = objMatch[0]
@@ -61,30 +60,35 @@ export async function initFirebaseSync(callbacks) {
   if (!cfg) return false;
   if (fb) return true;
 
-  const [appMod, authMod, fsMod] = await Promise.all([
-    import(`${SDK_BASE}/firebase-app.js`),
-    import(`${SDK_BASE}/firebase-auth.js`),
-    import(`${SDK_BASE}/firebase-firestore.js`)
-  ]);
+  try {
+    const [appMod, authMod, fsMod] = await Promise.all([
+      import(`${SDK_BASE}/firebase-app.js`),
+      import(`${SDK_BASE}/firebase-auth.js`),
+      import(`${SDK_BASE}/firebase-firestore.js`)
+    ]);
 
-  const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(cfg);
-  const auth = authMod.getAuth(app);
-  const db = fsMod.getFirestore(app);
+    const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(cfg);
+    const auth = authMod.getAuth(app);
+    const db = fsMod.getFirestore(app);
 
-  fb = { app, auth, db, mods: { authMod, fsMod }, user: null, unsubProgress: null, unsubCourses: null };
+    fb = { app, auth, db, mods: { authMod, fsMod }, user: null, unsubProgress: null, unsubCourses: null };
 
-  authMod.onAuthStateChanged(auth, (user) => {
-    fb.user = user;
-    syncDiag.lastError = null;
-    syncDiag.cloudCourseIds = [];
-    cleanupListeners();
-    if (user) {
-      attachRealtimeListeners(user.uid);
-    }
-    onSyncCallback?.onAuthChange?.(user);
-  });
+    authMod.onAuthStateChanged(auth, (user) => {
+      fb.user = user;
+      syncDiag.lastError = null;
+      syncDiag.cloudCourseIds = [];
+      cleanupListeners();
+      if (user) {
+        attachRealtimeListeners(user.uid);
+      }
+      onSyncCallback?.onAuthChange?.(user);
+    });
 
-  return true;
+    return true;
+  } catch (err) {
+    syncDiag.lastError = `Firebase init failed: ${err.message}`;
+    throw err;
+  }
 }
 
 function cleanupListeners() {
@@ -139,20 +143,27 @@ function attachRealtimeListeners(uid) {
 }
 
 export async function signInEmail(email, password) {
+  if (!email || !password) throw new Error("Please enter both email and password.");
   if (!fb) await initFirebaseSync(onSyncCallback);
   if (!fb) throw new Error("Firebase is not configured yet.");
-  return fb.mods.authMod.signInWithEmailAndPassword(fb.auth, email, password);
+  const cred = await fb.mods.authMod.signInWithEmailAndPassword(fb.auth, email, password);
+  fb.user = cred.user;
+  return cred;
 }
 
 export async function signUpEmail(email, password) {
+  if (!email || !password) throw new Error("Please enter both email and password.");
   if (!fb) await initFirebaseSync(onSyncCallback);
   if (!fb) throw new Error("Firebase is not configured yet.");
-  return fb.mods.authMod.createUserWithEmailAndPassword(fb.auth, email, password);
+  const cred = await fb.mods.authMod.createUserWithEmailAndPassword(fb.auth, email, password);
+  fb.user = cred.user;
+  return cred;
 }
 
 export async function signOutUser() {
   if (!fb) return;
   cleanupListeners();
+  fb.user = null;
   await fb.mods.authMod.signOut(fb.auth);
 }
 
