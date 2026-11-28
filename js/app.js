@@ -135,18 +135,19 @@ async function loadDemoCourse() {
 }
 
 function openModal(id) {
-  document.getElementById(id).classList.remove("hidden");
+  document.getElementById(id)?.classList.remove("hidden");
   if (id === "sync-modal") refreshSyncModal();
   if (id === "import-modal") refreshStudioCourses();
 }
 
 function closeModal(id) {
-  document.getElementById(id).classList.add("hidden");
+  document.getElementById(id)?.classList.add("hidden");
 }
 
 function refreshStudioCourses() {
   const sel = document.getElementById("studio-target-course");
   const titleInp = document.getElementById("studio-new-title");
+  if (!sel || !titleInp) return;
   const courses = Object.values(store.courses);
   sel.innerHTML = `<option value="__new__">+ New Course</option>` +
     courses.map((c) => `<option value="${c.course.id}">Merge into: ${c.course.title}</option>`).join("");
@@ -155,28 +156,34 @@ function refreshStudioCourses() {
 
 function renderStudioChunkUi() {
   const box = document.getElementById("studio-chunks-box");
+  if (!box) return;
   if (!studioChunks.length) {
     box.classList.add("hidden");
     return;
   }
   box.classList.remove("hidden");
   const cur = studioChunks[studioChunkIdx];
-  document.getElementById("studio-chunk-label").textContent =
-    `Chapter ${studioChunkIdx + 1} / ${studioChunks.length}: ${cur.title}`;
+  const labelEl = document.getElementById("studio-chunk-label");
+  if (labelEl) labelEl.textContent = `Chapter ${studioChunkIdx + 1} / ${studioChunks.length}: ${cur.title}`;
 
   const sel = document.getElementById("studio-chunk-select");
-  sel.innerHTML = studioChunks.map((ch, idx) => {
-    const mark = studioCopiedSet.has(idx) ? "✓ " : "";
-    return `<option value="${idx}" ${idx === studioChunkIdx ? "selected" : ""}>${mark}${idx + 1}. ${ch.title} (${ch.text.length.toLocaleString()} chars)</option>`;
-  }).join("");
+  if (sel) {
+    sel.innerHTML = studioChunks.map((ch, idx) => {
+      const mark = studioCopiedSet.has(idx) ? "✓ " : "";
+      return `<option value="${idx}" ${idx === studioChunkIdx ? "selected" : ""}>${mark}${idx + 1}. ${ch.title} (${ch.text.length.toLocaleString()} chars)</option>`;
+    }).join("");
+  }
 
-  const snippet = cur.text.slice(0, 180).replace(/\s+/g, " ");
-  document.getElementById("studio-chunk-preview").textContent = `"${snippet}..." (${cur.text.length.toLocaleString()} chars)`;
+  const prevEl = document.getElementById("studio-chunk-preview");
+  if (prevEl) {
+    const snippet = cur.text.slice(0, 180).replace(/\s+/g, " ");
+    prevEl.textContent = `"${snippet}..." (${cur.text.length.toLocaleString()} chars)`;
+  }
 }
 
 function rebuildStudioChunks() {
-  const raw = document.getElementById("studio-raw-text").value;
-  const splitMode = document.getElementById("studio-split-mode").value;
+  const raw = document.getElementById("studio-raw-text")?.value || "";
+  const splitMode = document.getElementById("studio-split-mode")?.value || "auto";
   studioChunks = sliceScriptSmart(raw, splitMode, 14000);
   studioChunkIdx = 0;
   studioCopiedSet = new Set();
@@ -193,7 +200,7 @@ function refreshSyncModal() {
   const cfgInput = document.getElementById("sync-config-input");
 
   const existingCfg = getSavedFirebaseConfig();
-  if (existingCfg && !cfgInput.value) cfgInput.value = JSON.stringify(existingCfg, null, 2);
+  if (existingCfg && cfgInput && !cfgInput.value) cfgInput.value = JSON.stringify(existingCfg, null, 2);
 
   const localCount = Object.keys(store.courses).length;
   const cloudCount = diag.cloudCourseIds.length;
@@ -201,13 +208,15 @@ function refreshSyncModal() {
 
   if (user) {
     banner.textContent = t(lang, "syncConnected", { email: user.email });
-    diagBox.innerHTML = `Local courses: <strong>${localCount}</strong> · Cloud courses: <strong>${cloudCount}</strong> · Last sync: ${lastTime}` +
-      (diag.lastError ? `<div class="error-box mt-1">${diag.lastError}</div>` : "");
+    if (diagBox) {
+      diagBox.innerHTML = `Local courses: <strong>${localCount}</strong> · Cloud courses: <strong>${cloudCount}</strong> · Last sync: ${lastTime}` +
+        (diag.lastError ? `<div class="error-box mt-1">${diag.lastError}</div>` : "");
+    }
     authForm.classList.add("hidden");
     connected.classList.remove("hidden");
   } else {
     banner.textContent = t(lang, "syncOffline");
-    diagBox.textContent = `Local courses: ${localCount}`;
+    if (diagBox) diagBox.textContent = `Local courses: ${localCount}`;
     authForm.classList.remove("hidden");
     connected.classList.add("hidden");
   }
@@ -215,28 +224,28 @@ function refreshSyncModal() {
 
 function switchImportTab(which) {
   const isStudio = which === "studio";
-  document.getElementById("imp-tab-studio").classList.toggle("active", isStudio);
-  document.getElementById("imp-tab-json").classList.toggle("active", !isStudio);
-  document.getElementById("imp-panel-studio").classList.toggle("hidden", !isStudio);
-  document.getElementById("imp-panel-json").classList.toggle("hidden", isStudio);
+  document.getElementById("imp-tab-studio")?.classList.toggle("active", isStudio);
+  document.getElementById("imp-tab-json")?.classList.toggle("active", !isStudio);
+  document.getElementById("imp-panel-studio")?.classList.toggle("hidden", !isStudio);
+  document.getElementById("imp-panel-json")?.classList.toggle("hidden", isStudio);
 }
 
 function wireEvents() {
-  document.getElementById("nav-home-btn").addEventListener("click", () => {
+  document.getElementById("nav-home-btn")?.addEventListener("click", () => {
     store.ui.view = "landing";
     renderApp();
   });
-  document.getElementById("nav-courses-btn").addEventListener("click", () => {
+  document.getElementById("nav-courses-btn")?.addEventListener("click", () => {
     store.ui.view = "landing";
     renderApp();
   });
-  document.getElementById("nav-stats-btn").addEventListener("click", () => {
+  document.getElementById("nav-stats-btn")?.addEventListener("click", () => {
     store.ui.view = "stats";
     renderApp();
   });
-  document.getElementById("nav-import-btn").addEventListener("click", () => openModal("import-modal"));
-  document.getElementById("nav-sync-btn").addEventListener("click", () => openModal("sync-modal"));
-  document.getElementById("lang-toggle-btn").addEventListener("click", () => {
+  document.getElementById("nav-import-btn")?.addEventListener("click", () => openModal("import-modal"));
+  document.getElementById("nav-sync-btn")?.addEventListener("click", () => openModal("sync-modal"));
+  document.getElementById("lang-toggle-btn")?.addEventListener("click", () => {
     store.setLanguage(store.progress.lang === "en" ? "de" : "en");
   });
 
@@ -245,54 +254,57 @@ function wireEvents() {
   });
 
   // Script Studio events
-  document.getElementById("imp-tab-studio").addEventListener("click", () => switchImportTab("studio"));
-  document.getElementById("imp-tab-json").addEventListener("click", () => switchImportTab("json"));
+  document.getElementById("imp-tab-studio")?.addEventListener("click", () => switchImportTab("studio"));
+  document.getElementById("imp-tab-json")?.addEventListener("click", () => switchImportTab("json"));
 
-  document.getElementById("studio-target-course").addEventListener("change", (e) => {
-    document.getElementById("studio-new-title").classList.toggle("hidden", e.target.value !== "__new__");
+  document.getElementById("studio-target-course")?.addEventListener("change", (e) => {
+    document.getElementById("studio-new-title")?.classList.toggle("hidden", e.target.value !== "__new__");
   });
 
-  document.getElementById("studio-file-input").addEventListener("change", async (e) => {
+  document.getElementById("studio-file-input")?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const status = document.getElementById("studio-file-status");
     const errBox = document.getElementById("studio-error-box");
-    errBox.classList.add("hidden");
-    status.textContent = "Reading file...";
+    errBox?.classList.add("hidden");
+    if (status) status.textContent = "Reading file...";
     try {
       const text = await extractTextFromFile(file);
-      document.getElementById("studio-raw-text").value = text;
+      const rawEl = document.getElementById("studio-raw-text");
+      if (rawEl) rawEl.value = text;
       const titleInp = document.getElementById("studio-new-title");
-      if (!titleInp.value) titleInp.value = file.name.replace(/\.[^.]+$/, "");
+      if (titleInp && !titleInp.value) titleInp.value = file.name.replace(/\.[^.]+$/, "");
       rebuildStudioChunks();
-      status.textContent = `Loaded ${file.name} (${studioChunks.length} chapter(s) detected)`;
+      if (status) status.textContent = `Loaded ${file.name} (${studioChunks.length} chapter(s) detected)`;
     } catch (err) {
-      status.textContent = "";
-      errBox.textContent = `Could not read file: ${err.message}`;
-      errBox.classList.remove("hidden");
+      if (status) status.textContent = "";
+      if (errBox) {
+        errBox.textContent = `Could not read file: ${err.message}`;
+        errBox.classList.remove("hidden");
+      }
     }
   });
 
-  document.getElementById("studio-raw-text").addEventListener("input", rebuildStudioChunks);
-  document.getElementById("studio-split-mode").addEventListener("change", rebuildStudioChunks);
+  document.getElementById("studio-raw-text")?.addEventListener("input", rebuildStudioChunks);
+  document.getElementById("studio-split-mode")?.addEventListener("change", rebuildStudioChunks);
 
-  document.getElementById("studio-chunk-select").addEventListener("change", (e) => {
+  document.getElementById("studio-chunk-select")?.addEventListener("change", (e) => {
     studioChunkIdx = Number(e.target.value);
     renderStudioChunkUi();
   });
-  document.getElementById("studio-prev-chunk").addEventListener("click", () => {
+  document.getElementById("studio-prev-chunk")?.addEventListener("click", () => {
     if (studioChunkIdx > 0) { studioChunkIdx -= 1; renderStudioChunkUi(); }
   });
-  document.getElementById("studio-next-chunk").addEventListener("click", () => {
+  document.getElementById("studio-next-chunk")?.addEventListener("click", () => {
     if (studioChunkIdx < studioChunks.length - 1) { studioChunkIdx += 1; renderStudioChunkUi(); }
   });
 
-  document.getElementById("studio-copy-prompt-btn").addEventListener("click", async () => {
+  document.getElementById("studio-copy-prompt-btn")?.addEventListener("click", async () => {
     if (!studioChunks.length) return;
-    const targetVal = document.getElementById("studio-target-course").value;
+    const targetVal = document.getElementById("studio-target-course")?.value || "__new__";
     const existingCourse = targetVal === "__new__" ? null : store.courses[targetVal];
-    const newTitle = document.getElementById("studio-new-title").value.trim() || "Mein Kurs";
-    const mode = document.getElementById("studio-mode").value;
+    const newTitle = document.getElementById("studio-new-title")?.value.trim() || "Mein Kurs";
+    const mode = document.getElementById("studio-mode")?.value || "full";
     const cur = studioChunks[studioChunkIdx];
 
     const prompt = buildChunkPrompt({
@@ -309,14 +321,16 @@ function wireEvents() {
     renderStudioChunkUi();
 
     const btn = document.getElementById("studio-copy-prompt-btn");
-    const orig = btn.textContent;
-    btn.textContent = "✓ Copied! Paste into your AI";
-    setTimeout(() => { btn.textContent = orig; }, 1800);
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = "✓ Copied! Paste into your AI";
+      setTimeout(() => { btn.textContent = orig; }, 1800);
+    }
   });
 
-  document.getElementById("studio-goto-paste-btn").addEventListener("click", () => {
+  document.getElementById("studio-goto-paste-btn")?.addEventListener("click", () => {
     switchImportTab("json");
-    document.getElementById("import-textarea").focus();
+    document.getElementById("import-textarea")?.focus();
   });
 
   // Paste / Merge JSON Modal
@@ -325,22 +339,22 @@ function wireEvents() {
   const errBox = document.getElementById("import-error-box");
   const applyBtn = document.getElementById("apply-import-btn");
 
-  document.getElementById("import-file-input").addEventListener("change", async (e) => {
+  document.getElementById("import-file-input")?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
-    if (file) textarea.value = await file.text();
+    if (file && textarea) textarea.value = await file.text();
   });
 
-  document.getElementById("import-sample-btn").addEventListener("click", async () => {
+  document.getElementById("import-sample-btn")?.addEventListener("click", async () => {
     await loadDemoCourse();
     closeModal("import-modal");
   });
 
-  document.getElementById("preview-merge-btn").addEventListener("click", () => {
-    errBox.classList.add("hidden");
-    previewBox.classList.add("hidden");
-    applyBtn.classList.add("hidden");
+  document.getElementById("preview-merge-btn")?.addEventListener("click", () => {
+    errBox?.classList.add("hidden");
+    previewBox?.classList.add("hidden");
+    applyBtn?.classList.add("hidden");
     try {
-      const parsed = parseAndValidateCourseJson(textarea.value);
+      const parsed = parseAndValidateCourseJson(textarea?.value || "");
       const res = mergeCourseChunk(store.courses[parsed.course.id], parsed);
       pendingMerge = res.mergedCourse;
       const lang = store.progress.lang;
@@ -361,12 +375,12 @@ function wireEvents() {
     }
   });
 
-  applyBtn.addEventListener("click", () => {
+  applyBtn?.addEventListener("click", () => {
     if (!pendingMerge) return;
     store.upsertCourse(pendingMerge);
     pendingMerge = null;
-    textarea.value = "";
-    previewBox.classList.add("hidden");
+    if (textarea) textarea.value = "";
+    previewBox?.classList.add("hidden");
     applyBtn.classList.add("hidden");
     refreshStudioCourses();
     closeModal("import-modal");
@@ -376,40 +390,44 @@ function wireEvents() {
   const syncErr = document.getElementById("sync-error-box");
   const syncFb = document.getElementById("sync-feedback-box");
   const runSyncAction = async (fn, successMsg = null) => {
-    syncErr.classList.add("hidden");
-    syncFb.classList.add("hidden");
+    syncErr?.classList.add("hidden");
+    syncFb?.classList.add("hidden");
     try {
       await fn();
       refreshSyncModal();
-      if (successMsg) {
+      if (successMsg && syncFb) {
         syncFb.textContent = successMsg;
         syncFb.classList.remove("hidden");
       }
     } catch (err) {
-      syncErr.textContent = err.message;
-      syncErr.classList.remove("hidden");
+      if (syncErr) {
+        syncErr.textContent = err.message;
+        syncErr.classList.remove("hidden");
+      }
     }
   };
 
-  document.getElementById("sync-signin-btn").addEventListener("click", () => {
+  document.getElementById("sync-signin-btn")?.addEventListener("click", () => {
     const email = document.getElementById("sync-email").value.trim();
     const pw = document.getElementById("sync-password").value;
     runSyncAction(() => signInEmail(email, pw));
   });
-  document.getElementById("sync-signup-btn").addEventListener("click", () => {
+  document.getElementById("sync-signup-btn")?.addEventListener("click", () => {
     const email = document.getElementById("sync-email").value.trim();
     const pw = document.getElementById("sync-password").value;
     runSyncAction(() => signUpEmail(email, pw));
   });
-  document.getElementById("sync-signout-btn").addEventListener("click", () => runSyncAction(signOutUser));
-  document.getElementById("sync-now-btn").addEventListener("click", () => {
+  document.getElementById("sync-signout-btn")?.addEventListener("click", () => runSyncAction(signOutUser));
+  document.getElementById("sync-now-btn")?.addEventListener("click", () => {
     runSyncAction(async () => {
       const res = await store.forcePushAll();
-      syncFb.textContent = `✓ Synced ${res.localCount} course(s) & all progress with cloud.`;
-      syncFb.classList.remove("hidden");
+      if (syncFb) {
+        syncFb.textContent = `✓ Synced ${res.localCount} course(s) & all progress with cloud.`;
+        syncFb.classList.remove("hidden");
+      }
     });
   });
-  document.getElementById("save-firebase-config-btn").addEventListener("click", () => {
+  document.getElementById("save-firebase-config-btn")?.addEventListener("click", () => {
     runSyncAction(async () => {
       const cfg = parseLooseFirebaseConfig(document.getElementById("sync-config-input").value);
       saveFirebaseConfig(cfg);
@@ -429,7 +447,7 @@ async function bootstrap() {
   store.subscribe(() => renderApp());
   await store.initCloud(() => {
     updateSyncBadge();
-    if (!document.getElementById("sync-modal").classList.contains("hidden")) {
+    if (!document.getElementById("sync-modal")?.classList.contains("hidden")) {
       refreshSyncModal();
     }
   });
