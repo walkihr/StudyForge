@@ -1,6 +1,15 @@
 import { t } from "../i18n.js";
 import { renderRichText, typesetMath, escapeHtml } from "../render.js";
 
+function shuffleIndices(len) {
+  const arr = Array.from({ length: len }, (_, i) => i);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 export function renderPathView(container, courseObj, store) {
   const lang = store.progress.lang;
   const cid = courseObj.course.id;
@@ -22,16 +31,20 @@ export function renderPathView(container, courseObj, store) {
   const groupedHtml = topics.map((topic) => {
     const topicNodes = nodes.filter((n) => n.topicId === topic.id);
     if (!topicNodes.length) return "";
+    const doneInTopic = topicNodes.filter((n) => doneMap[n.id]).length;
+    const topicPct = Math.round((doneInTopic / topicNodes.length) * 100);
+
     return `
       <section class="path-chapter">
         <div class="card" style="margin-bottom:14px; border-left:4px solid var(--accent);">
           <div class="row-between">
             <div>
-              <h3 style="margin:0;">${topic.title}</h3>
-              <p class="muted" style="margin:4px 0 0; font-size:0.88rem;">${topic.description || ""}</p>
+              <h3 style="margin:0;">${escapeHtml(topic.title)}</h3>
+              <p class="muted" style="margin:4px 0 0; font-size:0.88rem;">${escapeHtml(topic.description || "")}</p>
             </div>
-            <span class="badge">${topicNodes.filter((n) => doneMap[n.id]).length}/${topicNodes.length}</span>
+            <span class="badge ${topicPct === 100 ? "badge-green" : ""}">${doneInTopic}/${topicNodes.length}</span>
           </div>
+          <div class="progress-track mt-2"><div class="progress-fill" style="width:${topicPct}%"></div></div>
         </div>
         <div class="path-nodes">
           ${topicNodes.map((n, idx) => {
@@ -43,7 +56,7 @@ export function renderPathView(container, courseObj, store) {
                   <div class="row-gap" style="flex-wrap:nowrap;">
                     <div class="node-circle">${isDone ? "✓" : idx + 1}</div>
                     <div>
-                      <strong>${n.title}</strong>
+                      <strong>${escapeHtml(n.title)}</strong>
                       <div class="muted" style="font-size:0.8rem;">~${n.estimatedMinutes || 5} min · +${n.xp || 50} XP</div>
                     </div>
                   </div>
@@ -71,16 +84,21 @@ export function renderPathView(container, courseObj, store) {
 }
 
 function renderLessonPlayer(container, courseObj, node, store, lang) {
-  let stepIdx = 0;
-  let revealed = false;
-  let checkSubmitted = false;
-  let selectedIndices = new Set();
-  let numericVal = "";
-
   const steps = node.steps || [];
+  // Shuffle options once per check step when entering the lesson
+  const stepStates = steps.map((s) => ({
+    revealed: false,
+    checkSubmitted: false,
+    selectedIndices: new Set(),
+    numericVal: "",
+    perm: s.type === "check" && Array.isArray(s.options) ? shuffleIndices(s.options.length) : []
+  }));
+
+  let stepIdx = 0;
 
   function draw() {
     const step = steps[stepIdx];
+    const st = stepStates[stepIdx];
     if (!step) {
       store.ui.activeNodeId = null;
       renderPathView(container, courseObj, store);
@@ -88,43 +106,51 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
     }
 
     const pct = Math.round(((stepIdx + 1) / Math.max(1, steps.length)) * 100);
+    let cardKindClass = "kind-concept";
     let bodyHtml = "";
 
     if (step.type === "concept") {
+      cardKindClass = "kind-concept";
       bodyHtml = `
-        <h3>${step.title || ""}</h3>
-        <div>${renderRichText(step.body)}</div>
+        <span class="badge badge-cyan">📘 Concept</span>
+        <h2 class="lesson-title">${escapeHtml(step.title || "")}</h2>
+        <div class="lesson-body">${renderRichText(step.body)}</div>
       `;
     } else if (step.type === "interactive_reveal") {
+      cardKindClass = "kind-reveal";
       bodyHtml = `
-        <span class="badge">💡 Brilliant-Style Intuition</span>
-        <h3 class="mt-1">${step.title || ""}</h3>
-        <div>${renderRichText(step.body)}</div>
-        ${!revealed
-          ? `<button class="btn btn-secondary mt-2" id="reveal-btn">${step.revealLabel || t(lang, "revealDefault")}</button>`
-          : `<div class="feedback-box ok mt-2">${renderRichText(step.revealBody)}</div>`
+        <span class="badge badge-amber">💡 Think First</span>
+        <h2 class="lesson-title">${escapeHtml(step.title || "")}</h2>
+        <div class="lesson-body">${renderRichText(step.body)}</div>
+        ${!st.revealed
+          ? `<button class="reveal-trigger mt-3" id="reveal-btn">✨ ${escapeHtml(step.revealLabel || t(lang, "revealDefault"))}</button>`
+          : `<div class="feedback-box ok lesson-body mt-3">${renderRichText(step.revealBody)}</div>`
         }
       `;
     } else if (step.type === "check") {
-      bodyHtml = renderCheckStep(step, lang, selectedIndices, numericVal, checkSubmitted);
+      cardKindClass = "kind-check";
+      bodyHtml = renderCheckStep(step, st, lang);
     }
 
     const isLast = stepIdx === steps.length - 1;
-    const canAdvance = step.type !== "check" || checkSubmitted;
+    const canAdvance = step.type !== "check" || st.checkSubmitted;
 
     container.innerHTML = `
       <div class="lesson-shell">
-        <div class="row-between" style="margin-bottom:12px;">
+        <div class="row-between" style="margin-bottom:10px;">
           <button class="btn btn-ghost btn-sm" id="exit-lesson-btn">← ${t(lang, "tabPath")}</button>
-          <span class="muted" style="font-size:0.85rem;">${t(lang, "stepOf", { a: stepIdx + 1, b: steps.length })}</span>
+          <span class="muted" style="font-size:0.85rem;">${escapeHtml(node.title)} · ${t(lang, "stepOf", { a: stepIdx + 1, b: steps.length })}</span>
         </div>
         <div class="progress-track" style="margin-bottom:18px;">
           <div class="progress-fill" style="width:${pct}%"></div>
         </div>
-        <div class="card">
+        <div class="card lesson-card ${cardKindClass}">
           ${bodyHtml}
           <div class="row-between mt-3">
-            <span class="badge badge-green">${t(lang, "noLivesBadge")}</span>
+            <div class="row-gap">
+              ${stepIdx > 0 ? `<button class="btn btn-secondary btn-sm" id="lesson-prev-btn">← Back</button>` : ""}
+              <span class="badge badge-green">${t(lang, "noLivesBadge")}</span>
+            </div>
             ${canAdvance
               ? `<button class="btn btn-primary" id="lesson-next-btn">${isLast ? t(lang, "finishNode", { xp: node.xp || 50 }) : t(lang, "nextStep")} →</button>`
               : `<button class="btn btn-primary" id="lesson-check-btn">${t(lang, "checkAnswer")}</button>`
@@ -140,19 +166,23 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
       renderPathView(container, courseObj, store);
     });
 
+    container.querySelector("#lesson-prev-btn")?.addEventListener("click", () => {
+      if (stepIdx > 0) { stepIdx -= 1; draw(); }
+    });
+
     container.querySelector("#reveal-btn")?.addEventListener("click", () => {
-      revealed = true;
+      st.revealed = true;
       draw();
     });
 
     container.querySelectorAll("[data-opt-idx]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (checkSubmitted) return;
-        const idx = Number(btn.dataset.optIdx);
+        if (st.checkSubmitted) return;
+        const origIdx = Number(btn.dataset.optIdx);
         if (step.questionType === "multi") {
-          selectedIndices.has(idx) ? selectedIndices.delete(idx) : selectedIndices.add(idx);
+          st.selectedIndices.has(origIdx) ? st.selectedIndices.delete(origIdx) : st.selectedIndices.add(origIdx);
         } else {
-          selectedIndices = new Set([idx]);
+          st.selectedIndices = new Set([origIdx]);
         }
         draw();
       });
@@ -160,17 +190,17 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
 
     const numInp = container.querySelector("#step-numeric-input");
     if (numInp) {
-      numInp.addEventListener("input", (e) => { numericVal = e.target.value; });
+      numInp.addEventListener("input", (e) => { st.numericVal = e.target.value; });
       numInp.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !checkSubmitted) {
+        if (e.key === "Enter" && !st.checkSubmitted) {
           container.querySelector("#lesson-check-btn")?.click();
         }
       });
     }
 
     container.querySelector("#lesson-check-btn")?.addEventListener("click", () => {
-      checkSubmitted = true;
-      const isOk = evaluateCheck(step, selectedIndices, numericVal);
+      st.checkSubmitted = true;
+      const isOk = evaluateCheck(step, st.selectedIndices, st.numericVal);
       store.recordQuestionOutcome(courseObj.course.id, node.topicId, isOk);
       draw();
     });
@@ -182,10 +212,6 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
         renderPathView(container, courseObj, store);
       } else {
         stepIdx += 1;
-        revealed = false;
-        checkSubmitted = false;
-        selectedIndices = new Set();
-        numericVal = "";
         draw();
       }
     });
@@ -208,25 +234,32 @@ function evaluateCheck(step, selectedIndices, numericVal) {
   return selectedIndices.has(step.correctIndex);
 }
 
-function renderCheckStep(step, lang, selectedIndices, numericVal, submitted) {
+function renderCheckStep(step, st, lang) {
+  const { selectedIndices, numericVal, checkSubmitted: submitted, perm } = st;
   const isOk = submitted && evaluateCheck(step, selectedIndices, numericVal);
   let inputHtml = "";
 
   if (step.questionType === "numeric") {
     inputHtml = `<input type="text" id="step-numeric-input" value="${escapeHtml(numericVal)}" placeholder="${t(lang, "enterNumber")}" ${submitted ? "disabled" : ""} />`;
   } else {
-    const hint = step.questionType === "multi" ? `<p class="muted" style="font-size:0.82rem;">${t(lang, "selectAllApply")}</p>` : "";
-    const options = (step.options || []).map((opt, idx) => {
+    const hint = step.questionType === "multi" ? `<p class="muted" style="font-size:0.84rem;">${t(lang, "selectAllApply")}</p>` : "";
+    const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const options = perm.map((origIdx, dispIdx) => {
+      const opt = step.options[origIdx];
       let cls = "option-btn";
-      if (selectedIndices.has(idx)) cls += " selected";
+      if (selectedIndices.has(origIdx)) cls += " selected";
       if (submitted) {
         const isCorrectOpt = step.questionType === "multi"
-          ? (step.correctIndices || []).includes(idx)
-          : idx === step.correctIndex;
+          ? (step.correctIndices || []).includes(origIdx)
+          : origIdx === step.correctIndex;
         if (isCorrectOpt) cls += " correct";
-        else if (selectedIndices.has(idx)) cls += " wrong";
+        else if (selectedIndices.has(origIdx)) cls += " wrong";
       }
-      return `<button class="${cls}" data-opt-idx="${idx}" ${submitted ? "disabled" : ""}>${renderRichText(opt)}</button>`;
+      return `
+        <button class="${cls}" data-opt-idx="${origIdx}" ${submitted ? "disabled" : ""}>
+          <span class="opt-letter">${letters[dispIdx] || dispIdx + 1}</span>
+          <span class="opt-text">${renderRichText(opt)}</span>
+        </button>`;
     }).join("");
     inputHtml = hint + options;
   }
@@ -236,7 +269,7 @@ function renderCheckStep(step, lang, selectedIndices, numericVal, submitted) {
     : "";
 
   const feedback = submitted
-    ? `<div class="feedback-box ${isOk ? "ok" : "bad"}">
+    ? `<div class="feedback-box ${isOk ? "ok" : "bad"} lesson-body">
         <strong>${isOk ? t(lang, "correctMsg") : t(lang, "incorrectMsg")}</strong>
         ${expectedNumericNote}
         <div class="mt-1">${renderRichText(step.explanation || "")}</div>
@@ -245,7 +278,7 @@ function renderCheckStep(step, lang, selectedIndices, numericVal, submitted) {
 
   return `
     <span class="badge">🎯 Quick Check</span>
-    <div class="mt-2">${renderRichText(step.prompt)}</div>
+    <div class="lesson-body mt-2">${renderRichText(step.prompt)}</div>
     <div class="mt-2">${inputHtml}</div>
     ${feedback}
   `;
