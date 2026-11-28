@@ -383,25 +383,31 @@ export function buildChunkPrompt({
     : `(none yet — create topic starting with id "${chunkPrefix}-t1")`;
 
   const depthDirectives = {
-    deep: `DEPTH REQUIREMENT (DEEP & EXHAUSTIVE — KLAUSUR-READY):
-- Do NOT summarize vaguely or skip details. Treat the script as exam material where every nuance matters.
-- Cover EVERY definition, comparison/distinction, model, legal paragraph (§), pros/cons list, edge case, and worked numerical example from the text.
-- Learning Path: Create 2–5 bite-sized nodes (4–7 steps each). Keep each step PUNCHY and SCANNABLE (Kinnu/Brilliant style): max 2 short paragraphs or clean `- ` bullet points per step—split dense ideas into separate steps rather than writing walls of text. Use `> ` callout lines for key takeaways, `interactive_reveal` for "aha" intuition, and varied `check` questions.
-- Flashcards: Generate 12–25 atomic active-recall cards covering all key terms, distinctions, lists, legal rules, and formulas.
-- Formulas: Extract EVERY formula, ratio, or quantitative rule in the excerpt with exact variable meanings and exam pitfalls in \`notes\`.
-- Exam Questions: Generate 6–12 realistic university *Klausurfragen* (mix of \`mcq\`, \`multi\`, \`numeric\` calculations with worked steps, and \`open\` transfer/case questions with full \`modelSolution\` and point \`rubric\`).`,
-    balanced: `DEPTH REQUIREMENT (BALANCED):
-- Cover all main concepts, formulas, and examples thoroughly without padding.
-- Learning Path: 1–3 nodes (4–5 steps each). Flashcards: 8–12 cards. Formulas: all key equations. Exam Questions: 4–6 varied Klausurfragen.`,
-    compact: `DEPTH REQUIREMENT (COMPACT):
-- Focus on high-yield core definitions, main formulas, 5–8 flashcards, 1–2 concise nodes, and 3–4 practice questions.`
+    deep: [
+      "DEPTH REQUIREMENT (DEEP & EXHAUSTIVE — KLAUSUR-READY):",
+      "- Do NOT summarize vaguely or skip details. Treat the script as exam material where every nuance matters.",
+      "- Cover EVERY definition, comparison/distinction, model, legal paragraph (§), pros/cons list, edge case, and worked numerical example from the text.",
+      "- Learning Path: Create 2-5 bite-sized nodes (4-7 steps each). Keep each step PUNCHY and SCANNABLE (Kinnu/Brilliant style): max 2 short paragraphs or clean '- ' bullet points per step—split dense ideas into separate steps rather than writing walls of text. Use '> ' callout lines for key takeaways, 'interactive_reveal' for aha intuition, and varied 'check' questions.",
+      "- Flashcards: Generate 12-25 atomic active-recall cards covering all key terms, distinctions, lists, legal rules, and formulas.",
+      "- Formulas: Extract EVERY formula, ratio, or quantitative rule in the excerpt with exact variable meanings and exam pitfalls in 'notes'.",
+      "- Exam Questions: Generate 6-12 realistic university Klausurfragen (mix of mcq, multi, numeric calculations with worked steps, and open transfer/case questions with full modelSolution and point rubric)."
+    ].join("\n"),
+    balanced: [
+      "DEPTH REQUIREMENT (BALANCED):",
+      "- Cover all main concepts, formulas, and examples clearly with concise bullet points.",
+      "- Learning Path: 1-3 nodes (4-5 scannable steps each). Flashcards: 8-12 cards. Formulas: all key equations. Exam Questions: 4-6 varied Klausurfragen."
+    ].join("\n"),
+    compact: [
+      "DEPTH REQUIREMENT (COMPACT):",
+      "- Focus on high-yield core definitions, main formulas, 5-8 flashcards, 1-2 concise nodes, and 3-4 practice questions."
+    ].join("\n")
   }[depth] || "";
 
   const modeRules = {
-    full: "Generate `topics`, `learningPath`, `flashcards`, `formulas`, and `examQuestions` for this chapter.",
-    exam: "Generate ONLY `examQuestions` (8-14 deep, multi-step Klausurfragen covering mcq, multi, numeric, open—include realistic calculations & transfer cases). Set `learningPath: []`, `flashcards: []`, `formulas: []`. Reuse existing `topicId`s or add a `topics` entry if needed.",
-    cards_formulas: "Generate ONLY `flashcards` and `formulas` (plus `topics` if new) in high detail. Set `learningPath: []` and `examQuestions: []`.",
-    path: "Generate ONLY `topics` and `learningPath` nodes (deep, thorough steps with examples & checks). Set `flashcards: []`, `formulas: []`, `examQuestions: []`."
+    full: "Generate topics, learningPath, flashcards, formulas, and examQuestions for this chapter.",
+    exam: "Generate ONLY examQuestions (8-14 deep, multi-step Klausurfragen covering mcq, multi, numeric, open—include realistic calculations & transfer cases). Set learningPath: [], flashcards: [], formulas: []. Reuse existing topicIds or add a topics entry if needed.",
+    cards_formulas: "Generate ONLY flashcards and formulas (plus topics if new) in high detail. Set learningPath: [] and examQuestions: [].",
+    path: "Generate ONLY topics and learningPath nodes (deep, scannable steps with examples & checks). Set flashcards: [], formulas: [], examQuestions: []."
   }[mode] || "Generate all sections.";
 
   return `You are a thorough university-level educational content compiler. Convert the chapter excerpt below ("${chunkTitle || `Part ${chunkIndex + 1}`}", chunk ${chunkIndex + 1} of ${totalChunks}) into a single valid JSON object matching StudyForge Schema v1.0.
@@ -412,12 +418,12 @@ STRICT OUTPUT RULES:
 1. ALWAYS wrap the entire output inside a single \`\`\`json ... \`\`\` code block with NO commentary before or after.
 2. Escape every LaTeX backslash inside JSON strings (e.g. "\\\\frac{a}{b}", "\\\\beta", "\\\\sum"). Never leave raw line breaks inside string values (use \\n).
 3. Use $...$ for inline math and $$...$$ for block math.
-4. For numeric questions, verify your math carefully so \`correctAnswer\` matches \`modelSolution\`.
-5. Keep \`course.id\` EXACTLY: "${courseId}".
-6. Prefix ALL new IDs with "${chunkPrefix}" so nothing collides on merge (e.g. "${chunkPrefix}-t1", "lp-${chunkPrefix}-01", "fc-${chunkPrefix}-01", "fm-${chunkPrefix}-01", "ex-${chunkPrefix}-01"). Start topic \`order\` at ${orderStart}.
+4. For numeric questions, verify your math carefully so correctAnswer matches modelSolution.
+5. Keep course.id EXACTLY: "${courseId}".
+6. Prefix ALL new IDs with "${chunkPrefix}" so nothing collides on merge (e.g. "${chunkPrefix}-t1", "lp-${chunkPrefix}-01", "fc-${chunkPrefix}-01", "fm-${chunkPrefix}-01", "ex-${chunkPrefix}-01"). Start topic order at ${orderStart}.
 7. ${modeRules}
 8. Match the language of the source script.
-9. Vary `correctIndex` across 0, 1, 2, 3 (do not always place the right answer at index 0).
+9. Vary correctIndex across 0, 1, 2, 3 (do not always place the right answer at index 0).
 
 EXISTING TOPICS IN THIS COURSE:
 ${existingTopicsText}
@@ -430,14 +436,14 @@ JSON SCHEMA:
   "learningPath": [{
     "id": "lp-${chunkPrefix}-01", "topicId": "${chunkPrefix}-t1", "order": ${orderStart}, "title": "...", "estimatedMinutes": 7, "xp": 75,
     "steps": [
-      { "type": "concept", "title": "...", "body": "Markdown + $LaTeX$" },
+      { "type": "concept", "title": "...", "body": "Short paragraphs or '- ' bullets + $LaTeX$" },
       { "type": "interactive_reveal", "title": "...", "body": "...", "revealLabel": "Intuition aufdecken", "revealBody": "..." },
-      { "type": "check", "questionType": "mcq | multi | numeric", "prompt": "...", "options": ["..."], "correctIndex": 0, "correctIndices": [0,1], "correctAnswer": 0.5, "tolerance": 0.01, "explanation": "..." }
+      { "type": "check", "questionType": "mcq | multi | numeric", "prompt": "...", "options": ["..."], "correctIndex": 2, "correctIndices": [0,2], "correctAnswer": 0.5, "tolerance": 0.01, "explanation": "..." }
     ]
   }],
   "flashcards": [{ "id": "fc-${chunkPrefix}-01", "topicId": "${chunkPrefix}-t1", "front": "...", "back": "...", "hint": "...", "tags": ["..."] }],
   "formulas": [{ "id": "fm-${chunkPrefix}-01", "topicId": "${chunkPrefix}-t1", "title": "...", "latex": "without outer $$", "variables": [{ "symbol": "...", "meaning": "..." }], "notes": "...", "tags": ["..."] }],
-  "examQuestions": [{ "id": "ex-${chunkPrefix}-01", "topicId": "${chunkPrefix}-t1", "difficulty": "easy | medium | hard", "points": 4, "questionType": "mcq | multi | numeric | open", "prompt": "...", "options": ["..."], "correctIndex": 0, "correctIndices": [0,1], "correctAnswer": 0.25, "tolerance": 0.01, "unit": "", "modelSolution": "...", "rubric": ["..."] }]
+  "examQuestions": [{ "id": "ex-${chunkPrefix}-01", "topicId": "${chunkPrefix}-t1", "difficulty": "easy | medium | hard", "points": 4, "questionType": "mcq | multi | numeric | open", "prompt": "...", "options": ["..."], "correctIndex": 1, "correctIndices": [1,3], "correctAnswer": 0.25, "tolerance": 0.01, "unit": "", "modelSolution": "...", "rubric": ["..."] }]
 }
 
 CHAPTER TEXT (${chunkTitle || `Part ${chunkIndex + 1}`}):
