@@ -10,13 +10,17 @@ async function getPdfJs() {
   if (!pdfjsLibPromise) {
     pdfjsLibPromise = (async () => {
       const mod = await import(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}/build/pdf.min.mjs`);
-      const workerCode = await (
-        await fetch(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}/build/pdf.worker.min.mjs`)
-      ).text();
-      mod.GlobalWorkerOptions.workerSrc = URL.createObjectURL(
-        new Blob([workerCode], { type: "text/javascript" })
-      );
-      return mod;
+      const lib = mod.getDocument ? mod : mod.default;
+      const workerRes = await fetch(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}/build/pdf.worker.min.mjs`);
+      if (workerRes.ok) {
+        const workerCode = await workerRes.text();
+        lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(
+          new Blob([workerCode], { type: "text/javascript" })
+        );
+      } else {
+        lib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}/build/pdf.worker.min.mjs`;
+      }
+      return lib;
     })();
   }
   return pdfjsLibPromise;
@@ -27,13 +31,18 @@ export async function extractTextFromFile(file) {
   if (!name.endsWith(".pdf")) {
     return await file.text();
   }
-  const pdfjs = await getPdfJs();
+  const pdfjsLib = await getPdfJs();
   const buf = await file.arrayBuffer();
-  const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
-  const pages = [];
+  const pdfDoc = await pdfjsLib.getDocument({
+    data: new Uint8Array(buf),
+    cMapUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}/cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}/standard_fonts/`
+  }).promise;
 
-  for (let p = 1; p <= pdf.numPages; p++) {
-    const page = await pdfjs.getPage(p);
+  const pages = [];
+  for (let p = 1; p <= pdfDoc.numPages; p++) {
+    const page = await pdfDoc.getPage(p);
     const content = await page.getTextContent();
     const lines = [];
     let currentLine = "";
@@ -85,7 +94,6 @@ function detectChapterHeading(rawLine, splitMode) {
   if (isTocLine(line)) return null;
   if (/[,;=]$/.test(line)) return null;
 
-  // Explicit chapter words & legal paragraphs
   if (/^(?:kapitel|chapter|teil|abschnitt|vorlesung|lektion|modul|unit|section)\s+(?:\d+|[IVXLCDM]+)\b/i.test(line)) {
     return line;
   }
@@ -93,14 +101,12 @@ function detectChapterHeading(rawLine, splitMode) {
     return line;
   }
 
-  // Markdown headings
   const md = line.match(/^(#{1,3})\s+(.+)$/);
   if (md) {
     if (splitMode === "top" && md[1].length > 2) return null;
     return md[2].trim();
   }
 
-  // Numbered headings: "1. Title" or "5.1.2 Title" (exclude years like 2024 or decimals like 3.5 %)
   const numMatch = splitMode === "top"
     ? line.match(/^(\d{1,2})\.?\s+([A-ZÄÖÜ][^\n]{2,100})$/)
     : line.match(/^(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+([A-ZÄÖÜ][^\n]{2,100})$/);
@@ -180,12 +186,10 @@ export function sliceScriptSmart(rawText, splitMode = "auto", maxChapterChars = 
     sections.push({ title: currentTitle, text: currentLines.join("\n").trim() });
   }
 
-  // Fallback if no chapters were detected
   if (sections.length <= 1) {
     return splitByFixedSize(text, 10000, "Section");
   }
 
-  // Merge tiny stubs (< 450 chars, e.g. title slides or TOC pages) into adjacent section
   const merged = [];
   for (let i = 0; i < sections.length; i++) {
     const sec = sections[i];
@@ -201,7 +205,6 @@ export function sliceScriptSmart(rawText, splitMode = "auto", maxChapterChars = 
     }
   }
 
-  // Sub-slice any giant chapter that exceeds maxChapterChars
   const finalChunks = [];
   for (const sec of merged) {
     if (sec.text.length > maxChapterChars) {
