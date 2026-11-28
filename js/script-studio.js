@@ -386,7 +386,7 @@ export function buildChunkPrompt({
     deep: `DEPTH REQUIREMENT (DEEP & EXHAUSTIVE — KLAUSUR-READY):
 - Do NOT summarize vaguely or skip details. Treat the script as exam material where every nuance matters.
 - Cover EVERY definition, comparison/distinction, model, legal paragraph (§), pros/cons list, edge case, and worked numerical example from the text.
-- Learning Path: Create 2–5 distinct nodes for this chapter if dense, each with 4–7 thorough steps: explain the *mechanism/why* (not just buzzwords), include concrete examples/numbers from the script, use \`interactive_reveal\` for "aha" reasoning or trade-offs, and end with nontrivial \`check\` questions.
+- Learning Path: Create 2–5 bite-sized nodes (4–7 steps each). Keep each step PUNCHY and SCANNABLE (Kinnu/Brilliant style): max 2 short paragraphs or clean `- ` bullet points per step—split dense ideas into separate steps rather than writing walls of text. Use `> ` callout lines for key takeaways, `interactive_reveal` for "aha" intuition, and varied `check` questions.
 - Flashcards: Generate 12–25 atomic active-recall cards covering all key terms, distinctions, lists, legal rules, and formulas.
 - Formulas: Extract EVERY formula, ratio, or quantitative rule in the excerpt with exact variable meanings and exam pitfalls in \`notes\`.
 - Exam Questions: Generate 6–12 realistic university *Klausurfragen* (mix of \`mcq\`, \`multi\`, \`numeric\` calculations with worked steps, and \`open\` transfer/case questions with full \`modelSolution\` and point \`rubric\`).`,
@@ -417,6 +417,7 @@ STRICT OUTPUT RULES:
 6. Prefix ALL new IDs with "${chunkPrefix}" so nothing collides on merge (e.g. "${chunkPrefix}-t1", "lp-${chunkPrefix}-01", "fc-${chunkPrefix}-01", "fm-${chunkPrefix}-01", "ex-${chunkPrefix}-01"). Start topic \`order\` at ${orderStart}.
 7. ${modeRules}
 8. Match the language of the source script.
+9. Vary `correctIndex` across 0, 1, 2, 3 (do not always place the right answer at index 0).
 
 EXISTING TOPICS IN THIS COURSE:
 ${existingTopicsText}
