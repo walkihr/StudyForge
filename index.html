@@ -56,7 +56,7 @@
       <!-- Panel 1: Script Studio -->
       <div id="imp-panel-studio">
         <p class="muted" style="margin-top:0; font-size:0.88rem;">
-          Upload a PDF or text script (or paste notes). StudyForge automatically slices big scripts into chunks and builds the exact AI prompt with matching IDs.
+          Upload a PDF or text script of any length. StudyForge automatically detects chapters (and sub-slices extra-long chapters) so you can generate &amp; merge one chapter at a time.
         </p>
 
         <div class="row-gap">
@@ -75,32 +75,45 @@
           </div>
         </div>
 
-        <div class="field">
-          <label>What should the AI generate?</label>
-          <select id="studio-mode">
-            <option value="full">Full Chapter (Learning Path + Cards + Formulas + Klausurfragen)</option>
-            <option value="exam">Klausurfragen Only (Best for extra exam practice)</option>
-            <option value="cards_formulas">Karteikarten + Formelsammlung Only</option>
-            <option value="path">Learning Path Only</option>
-          </select>
+        <div class="row-gap">
+          <div class="field" style="flex:1; min-width:220px;">
+            <label>What should the AI generate?</label>
+            <select id="studio-mode">
+              <option value="full">Full Chapter (Path + Cards + Formulas + Klausurfragen)</option>
+              <option value="exam">Klausurfragen Only (Extra exam practice)</option>
+              <option value="cards_formulas">Karteikarten + Formelsammlung Only</option>
+              <option value="path">Learning Path Only</option>
+            </select>
+          </div>
+          <div class="field" style="flex:1; min-width:200px;">
+            <label>Chapter Slicing Mode</label>
+            <select id="studio-split-mode">
+              <option value="auto">Auto: By Chapter &amp; Subchapter (1. / 5.1.2 / Kapitel)</option>
+              <option value="top">Top-Level Chapters Only (Kapitel 1, 2, 3...)</option>
+              <option value="size">Fixed Size (~10,000 chars)</option>
+            </select>
+          </div>
         </div>
 
         <div class="field">
           <label>Or paste script text directly:</label>
-          <textarea id="studio-raw-text" rows="5" placeholder="Paste lecture notes / script text here..."></textarea>
+          <textarea id="studio-raw-text" rows="4" placeholder="Paste lecture notes / script text here..."></textarea>
         </div>
 
         <div id="studio-chunks-box" class="preview-box hidden">
           <div class="row-between">
-            <strong id="studio-chunk-label">Chunk 1 / 1</strong>
+            <strong id="studio-chunk-label">Chapter 1 / 1</strong>
             <div class="row-gap">
               <button class="btn btn-sm btn-secondary" id="studio-prev-chunk" type="button">◀ Prev</button>
               <button class="btn btn-sm btn-secondary" id="studio-next-chunk" type="button">Next ▶</button>
             </div>
           </div>
-          <p class="muted mt-1" id="studio-chunk-preview" style="font-size:0.82rem; margin-bottom:10px;"></p>
+          <div class="field mt-1" style="margin-bottom:8px;">
+            <select id="studio-chunk-select"></select>
+          </div>
+          <p class="muted" id="studio-chunk-preview" style="font-size:0.82rem; margin:0 0 10px;"></p>
           <div class="row-gap">
-            <button class="btn btn-primary" id="studio-copy-prompt-btn" type="button">📋 Copy Prompt + This Chunk</button>
+            <button class="btn btn-primary" id="studio-copy-prompt-btn" type="button">📋 Copy Prompt + This Chapter</button>
             <button class="btn btn-secondary" id="studio-goto-paste-btn" type="button">Paste AI Output Here →</button>
           </div>
         </div>
@@ -121,7 +134,7 @@
         <div id="import-preview-box" class="preview-box hidden"></div>
         <div id="import-error-box" class="error-box hidden"></div>
         <div class="modal-footer">
-          <button class="btn btn-secondary" id="preview-merge-btn" data-i18n="previewMerge">Validate & Preview Merge</button>
+          <button class="btn btn-secondary" id="preview-merge-btn" data-i18n="previewMerge">Validate &amp; Preview Merge</button>
           <button class="btn btn-primary hidden" id="apply-import-btn" data-i18n="applyImport">Confirm Import / Merge</button>
         </div>
       </div>
@@ -148,15 +161,17 @@
           <input type="password" id="sync-password" placeholder="••••••••" />
         </div>
         <div class="row-gap">
-          <button class="btn btn-primary" id="sync-signin-btn" data-i18n="syncSignIn">Sign In</button>
-          <button class="btn btn-secondary" id="sync-signup-btn" data-i18n="syncSignUp">Create Account</button>
+          <button class="btn btn-primary" id="sync-signin-btn" type="button" data-i18n="syncSignIn">Sign In</button>
+          <button class="btn btn-secondary" id="sync-signup-btn" type="button" data-i18n="syncSignUp">Create Account</button>
         </div>
       </div>
 
       <div id="sync-connected-actions" class="row-gap hidden">
-        <button class="btn btn-primary" id="sync-now-btn" data-i18n="syncNow">Force Sync Now</button>
-        <button class="btn btn-danger" id="sync-signout-btn" data-i18n="syncSignOut">Sign Out</button>
+        <button class="btn btn-primary" id="sync-now-btn" type="button" data-i18n="syncNow">Force Sync Now</button>
+        <button class="btn btn-danger" id="sync-signout-btn" type="button" data-i18n="syncSignOut">Sign Out</button>
       </div>
+
+      <div id="sync-error-box" class="error-box hidden"></div>
       <div id="sync-feedback-box" class="preview-box hidden"></div>
 
       <hr class="divider" />
@@ -164,9 +179,8 @@
         <label data-i18n="syncConfigLabel">Firebase Config JSON (optional if set in js/firebase-config.js)</label>
         <textarea id="sync-config-input" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'></textarea>
       </div>
-      <div id="sync-error-box" class="error-box hidden"></div>
       <div class="modal-footer">
-        <button class="btn btn-secondary" id="save-firebase-config-btn" data-i18n="saveConfig">Save Config & Connect</button>
+        <button class="btn btn-secondary" id="save-firebase-config-btn" type="button" data-i18n="saveConfig">Save Config &amp; Connect</button>
       </div>
     </div>
   </div>
