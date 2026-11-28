@@ -1,6 +1,6 @@
 /**
- * Client-side line-preserving PDF/Text extraction, chapter-based smart slicing
- * for scripts of any length, and deterministic AI prompt generation.
+ * Client-side line-preserving PDF/Text extraction, chapter & slide-deck
+ * smart slicing for scripts of any length, and deterministic AI prompt generation.
  */
 
 const PDFJS_VER = "6.5.438";
@@ -121,6 +121,62 @@ function detectChapterHeading(rawLine, splitMode) {
   return null;
 }
 
+function sliceSlideDeckByLabels(text) {
+  const pages = text.split(/(?=^--- Seite \/ Page \d+ ---$)/m).filter((p) => p.trim());
+  if (pages.length < 6) return null;
+
+  const isCandidateLabel = (l) => {
+    const s = l.trim();
+    if (s.length < 4 || s.length > 55) return false;
+    if (/^\d+$/.test(s) || /^www\./i.test(s) || /^\d{2}\.\d{2}\.\d{4}$/.test(s)) return false;
+    if (/[.,;?:=]$/.test(s)) return false;
+    return /^[A-ZÄÖÜ]/.test(s);
+  };
+
+  const pageEdges = pages.map((pg) => {
+    const lines = pg.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("--- Seite / Page"));
+    const bottom = lines.slice(-3).reverse().filter(isCandidateLabel);
+    const top = lines.slice(0, 3).filter(isCandidateLabel);
+    return { text: pg.trim(), candidates: [...new Set([...bottom, ...top])] };
+  });
+
+  const freq = new Map();
+  for (const pe of pageEdges) {
+    for (const c of pe.candidates) {
+      freq.set(c, (freq.get(c) || 0) + 1);
+    }
+  }
+
+  const maxAllowed = Math.ceil(pages.length * 0.65);
+  const validLabels = new Set(
+    [...freq.entries()]
+      .filter(([, count]) => count >= 3 && count <= maxAllowed)
+      .map(([lbl]) => lbl)
+  );
+  if (validLabels.size < 2) return null;
+
+  const sections = [];
+  let currentLabel = "Einführung";
+  let currentPages = [];
+
+  for (const pe of pageEdges) {
+    const matched = pe.candidates.find((c) => validLabels.has(c));
+    if (matched && matched !== currentLabel) {
+      if (currentPages.length) {
+        sections.push({ title: currentLabel, text: currentPages.join("\n\n") });
+      }
+      currentLabel = matched;
+      currentPages = [pe.text];
+    } else {
+      currentPages.push(pe.text);
+    }
+  }
+  if (currentPages.length) {
+    sections.push({ title: currentLabel, text: currentPages.join("\n\n") });
+  }
+  return sections.length >= 2 ? sections : null;
+}
+
 export function splitByFixedSize(rawText, maxChars = 10000, labelPrefix = "Part") {
   const text = (rawText || "").trim();
   if (!text) return [];
@@ -166,7 +222,7 @@ export function sliceScriptSmart(rawText, splitMode = "auto", maxChapterChars = 
   }
 
   const lines = text.split(/\r?\n/);
-  const sections = [];
+  let sections = [];
   let currentTitle = "Intro / Vorwort";
   let currentLines = [];
 
@@ -186,8 +242,14 @@ export function sliceScriptSmart(rawText, splitMode = "auto", maxChapterChars = 
     sections.push({ title: currentTitle, text: currentLines.join("\n").trim() });
   }
 
-  if (sections.length <= 1) {
-    return splitByFixedSize(text, 10000, "Section");
+  // If numbered headings weren't found, try Slide-Deck section detection (e.g. repeated slide footers)
+  if (sections.length <= 2) {
+    const slideSections = sliceSlideDeckByLabels(text);
+    if (slideSections) {
+      sections = slideSections;
+    } else if (sections.length <= 1) {
+      return splitByFixedSize(text, 10000, "Section");
+    }
   }
 
   const merged = [];
