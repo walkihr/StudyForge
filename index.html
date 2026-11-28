@@ -56,7 +56,7 @@
       <!-- Panel 1: Script Studio -->
       <div id="imp-panel-studio">
         <p class="muted" style="margin-top:0; font-size:0.88rem;">
-          Upload a PDF or text script of any length. StudyForge automatically detects chapters (and sub-slices extra-long chapters) so you can generate &amp; merge one chapter at a time.
+          Upload a PDF or text script of any length. Let StudyForge auto-slice by chapter, or switch to <strong>Manual</strong> to enter your exact slide/page ranges.
         </p>
 
         <div class="row-gap">
@@ -85,14 +85,23 @@
               <option value="path">Learning Path Only</option>
             </select>
           </div>
-          <div class="field" style="flex:1; min-width:200px;">
+          <div class="field" style="flex:1; min-width:220px;">
             <label>Chapter Slicing Mode</label>
             <select id="studio-split-mode">
-              <option value="auto">Auto: By Chapter &amp; Subchapter (1. / 5.1.2 / Kapitel)</option>
-              <option value="top">Top-Level Chapters Only (Kapitel 1, 2, 3...)</option>
+              <option value="auto">Auto: By Chapter &amp; Slide Footer</option>
+              <option value="top">Top-Level Chapters Only (Kapitel 1, 2...)</option>
+              <option value="manual">Manual: Custom Page Ranges (e.g. 1-18: Intro)</option>
               <option value="size">Fixed Size (~10,000 chars)</option>
             </select>
           </div>
+        </div>
+
+        <div id="studio-manual-box" class="field hidden">
+          <div class="row-between" style="margin-bottom:6px;">
+            <label style="margin:0;">Manual Chapter Ranges (one per line: <code>start-end: Title</code>)</label>
+            <button class="btn btn-sm btn-secondary" id="studio-prefill-manual-btn" type="button">✨ Fill from Auto-Detect</button>
+          </div>
+          <textarea id="studio-manual-ranges" rows="5" placeholder="1-18: Grundlagen der BWL&#10;19-33: Leistungserstellung &amp; Rentabilität&#10;34-47: Rechtsformen&#10;48-77: Unternehmensführung"></textarea>
         </div>
 
         <div class="field">
