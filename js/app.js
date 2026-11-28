@@ -1,10 +1,16 @@
 import { store } from "./store.js";
-import { DICT, t } from "./i18n.js";
+import { t } from "./i18n.js";
 import { parseAndValidateCourseJson, mergeCourseChunk } from "./merger.js";
+import {
+  extractTextFromFile,
+  splitScriptIntoChunks,
+  buildChunkPrompt
+} from "./script-studio.js";
 import {
   getSyncStatus,
   getSavedFirebaseConfig,
   saveFirebaseConfig,
+  parseLooseFirebaseConfig,
   initFirebaseSync,
   signInEmail,
   signUpEmail,
@@ -19,6 +25,8 @@ import { renderStatsView } from "./views/stats.js";
 
 const root = document.getElementById("app-root");
 let pendingMerge = null;
+let studioChunks = [];
+let studioChunkIdx = 0;
 
 function applyStaticI18n() {
   const lang = store.progress.lang;
@@ -32,11 +40,11 @@ function applyStaticI18n() {
 }
 
 function updateSyncBadge() {
-  const { user } = getSyncStatus();
+  const { user, diag } = getSyncStatus();
   const dot = document.getElementById("sync-dot");
   const label = document.getElementById("sync-label");
   if (user) {
-    dot.className = "sync-dot online";
+    dot.className = diag.lastError ? "sync-dot offline" : "sync-dot online";
     label.textContent = user.email.split("@")[0];
   } else {
     dot.className = "sync-dot offline";
@@ -128,16 +136,43 @@ async function loadDemoCourse() {
 function openModal(id) {
   document.getElementById(id).classList.remove("hidden");
   if (id === "sync-modal") refreshSyncModal();
+  if (id === "import-modal") refreshStudioCourses();
 }
 
 function closeModal(id) {
   document.getElementById(id).classList.add("hidden");
 }
 
+function refreshStudioCourses() {
+  const sel = document.getElementById("studio-target-course");
+  const titleInp = document.getElementById("studio-new-title");
+  const courses = Object.values(store.courses);
+  sel.innerHTML = `<option value="__new__">+ New Course</option>` +
+    courses.map((c) => `<option value="${c.course.id}">Merge into: ${c.course.title}</option>`).join("");
+  titleInp.classList.toggle("hidden", sel.value !== "__new__");
+}
+
+function updateStudioChunks() {
+  const raw = document.getElementById("studio-raw-text").value;
+  studioChunks = splitScriptIntoChunks(raw, 9000);
+  if (studioChunkIdx >= studioChunks.length) studioChunkIdx = 0;
+
+  const box = document.getElementById("studio-chunks-box");
+  if (!studioChunks.length) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  document.getElementById("studio-chunk-label").textContent = `Chunk ${studioChunkIdx + 1} / ${studioChunks.length}`;
+  const snippet = studioChunks[studioChunkIdx].slice(0, 180).replace(/\s+/g, " ");
+  document.getElementById("studio-chunk-preview").textContent = `"${snippet}..." (${studioChunks[studioChunkIdx].length} chars)`;
+}
+
 function refreshSyncModal() {
   const lang = store.progress.lang;
-  const { user } = getSyncStatus();
+  const { user, diag } = getSyncStatus();
   const banner = document.getElementById("sync-status-banner");
+  const diagBox = document.getElementById("sync-diag-box");
   const authForm = document.getElementById("sync-auth-form");
   const connected = document.getElementById("sync-connected-actions");
   const cfgInput = document.getElementById("sync-config-input");
@@ -145,15 +180,30 @@ function refreshSyncModal() {
   const existingCfg = getSavedFirebaseConfig();
   if (existingCfg && !cfgInput.value) cfgInput.value = JSON.stringify(existingCfg, null, 2);
 
+  const localCount = Object.keys(store.courses).length;
+  const cloudCount = diag.cloudCourseIds.length;
+  const lastTime = diag.lastSyncAt ? new Date(diag.lastSyncAt).toLocaleTimeString() : "—";
+
   if (user) {
     banner.textContent = t(lang, "syncConnected", { email: user.email });
+    diagBox.innerHTML = `Local courses: <strong>${localCount}</strong> · Cloud courses: <strong>${cloudCount}</strong> · Last sync: ${lastTime}` +
+      (diag.lastError ? `<div class="error-box mt-1">${diag.lastError}</div>` : "");
     authForm.classList.add("hidden");
     connected.classList.remove("hidden");
   } else {
     banner.textContent = t(lang, "syncOffline");
+    diagBox.textContent = `Local courses: ${localCount}`;
     authForm.classList.remove("hidden");
     connected.classList.add("hidden");
   }
+}
+
+function switchImportTab(which) {
+  const isStudio = which === "studio";
+  document.getElementById("imp-tab-studio").classList.toggle("active", isStudio);
+  document.getElementById("imp-tab-json").classList.toggle("active", !isStudio);
+  document.getElementById("imp-panel-studio").classList.toggle("hidden", !isStudio);
+  document.getElementById("imp-panel-json").classList.toggle("hidden", isStudio);
 }
 
 function wireEvents() {
@@ -179,7 +229,75 @@ function wireEvents() {
     btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
   });
 
-  // Import / Merge Modal
+  // Script Studio events
+  document.getElementById("imp-tab-studio").addEventListener("click", () => switchImportTab("studio"));
+  document.getElementById("imp-tab-json").addEventListener("click", () => switchImportTab("json"));
+
+  document.getElementById("studio-target-course").addEventListener("change", (e) => {
+    document.getElementById("studio-new-title").classList.toggle("hidden", e.target.value !== "__new__");
+  });
+
+  document.getElementById("studio-file-input").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const status = document.getElementById("studio-file-status");
+    const errBox = document.getElementById("studio-error-box");
+    errBox.classList.add("hidden");
+    status.textContent = "Reading file...";
+    try {
+      const text = await extractTextFromFile(file);
+      document.getElementById("studio-raw-text").value = text;
+      const titleInp = document.getElementById("studio-new-title");
+      if (!titleInp.value) titleInp.value = file.name.replace(/\.[^.]+$/, "");
+      status.textContent = `Loaded ${file.name} (${text.length} chars)`;
+      studioChunkIdx = 0;
+      updateStudioChunks();
+    } catch (err) {
+      status.textContent = "";
+      errBox.textContent = `Could not read file: ${err.message}`;
+      errBox.classList.remove("hidden");
+    }
+  });
+
+  document.getElementById("studio-raw-text").addEventListener("input", () => {
+    studioChunkIdx = 0;
+    updateStudioChunks();
+  });
+  document.getElementById("studio-prev-chunk").addEventListener("click", () => {
+    if (studioChunkIdx > 0) { studioChunkIdx -= 1; updateStudioChunks(); }
+  });
+  document.getElementById("studio-next-chunk").addEventListener("click", () => {
+    if (studioChunkIdx < studioChunks.length - 1) { studioChunkIdx += 1; updateStudioChunks(); }
+  });
+
+  document.getElementById("studio-copy-prompt-btn").addEventListener("click", async () => {
+    if (!studioChunks.length) return;
+    const targetVal = document.getElementById("studio-target-course").value;
+    const existingCourse = targetVal === "__new__" ? null : store.courses[targetVal];
+    const newTitle = document.getElementById("studio-new-title").value.trim() || "Mein Kurs";
+    const mode = document.getElementById("studio-mode").value;
+
+    const prompt = buildChunkPrompt({
+      existingCourse,
+      newTitle,
+      mode,
+      chunkIndex: studioChunkIdx,
+      totalChunks: studioChunks.length,
+      chunkText: studioChunks[studioChunkIdx]
+    });
+    await navigator.clipboard.writeText(prompt);
+    const btn = document.getElementById("studio-copy-prompt-btn");
+    const orig = btn.textContent;
+    btn.textContent = "✓ Copied! Paste into your AI";
+    setTimeout(() => { btn.textContent = orig; }, 1800);
+  });
+
+  document.getElementById("studio-goto-paste-btn").addEventListener("click", () => {
+    switchImportTab("json");
+    document.getElementById("import-textarea").focus();
+  });
+
+  // Paste / Merge JSON Modal
   const textarea = document.getElementById("import-textarea");
   const previewBox = document.getElementById("import-preview-box");
   const errBox = document.getElementById("import-error-box");
@@ -228,16 +346,23 @@ function wireEvents() {
     textarea.value = "";
     previewBox.classList.add("hidden");
     applyBtn.classList.add("hidden");
+    refreshStudioCourses();
     closeModal("import-modal");
   });
 
   // Sync Modal
   const syncErr = document.getElementById("sync-error-box");
-  const runSyncAction = async (fn) => {
+  const syncFb = document.getElementById("sync-feedback-box");
+  const runSyncAction = async (fn, successMsg = null) => {
     syncErr.classList.add("hidden");
+    syncFb.classList.add("hidden");
     try {
       await fn();
       refreshSyncModal();
+      if (successMsg) {
+        syncFb.textContent = successMsg;
+        syncFb.classList.remove("hidden");
+      }
     } catch (err) {
       syncErr.textContent = err.message;
       syncErr.classList.remove("hidden");
@@ -255,16 +380,21 @@ function wireEvents() {
     runSyncAction(() => signUpEmail(email, pw));
   });
   document.getElementById("sync-signout-btn").addEventListener("click", () => runSyncAction(signOutUser));
-  document.getElementById("sync-now-btn").addEventListener("click", () => store.forcePushAll());
-  document.getElementById("save-firebase-config-btn").addEventListener("click", () => {
+  document.getElementById("sync-now-btn").addEventListener("click", () => {
     runSyncAction(async () => {
-      const cfg = JSON.parse(document.getElementById("sync-config-input").value);
-      saveFirebaseConfig(cfg);
-      await initFirebaseSync({});
+      const res = await store.forcePushAll();
+      syncFb.textContent = `✓ Synced ${res.localCount} course(s) & all progress with cloud.`;
+      syncFb.classList.remove("hidden");
     });
   });
+  document.getElementById("save-firebase-config-btn").addEventListener("click", () => {
+    runSyncAction(async () => {
+      const cfg = parseLooseFirebaseConfig(document.getElementById("sync-config-input").value);
+      saveFirebaseConfig(cfg);
+      await initFirebaseSync();
+    }, "✓ Firebase config saved & connected.");
+  });
 
-  // Track active study minutes automatically while in a course
   setInterval(() => {
     if (!document.hidden && store.ui.view === "course") {
       store.logStudyMinute(store.ui.tab);
