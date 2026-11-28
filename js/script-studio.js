@@ -1,6 +1,6 @@
 /**
  * Client-side line-preserving PDF/Text extraction, automatic & manual
- * chapter/page-range slicing, and deterministic AI prompt generation.
+ * chapter/page-range slicing, and deep deterministic AI prompt generation.
  */
 
 const PDFJS_VER = "6.5.438";
@@ -177,7 +177,7 @@ function sliceSlideDeckByLabels(text) {
   return sections.length >= 2 ? sections : null;
 }
 
-export function splitByFixedSize(rawText, maxChars = 10000, labelPrefix = "Part") {
+export function splitByFixedSize(rawText, maxChars = 25000, labelPrefix = "Part") {
   const text = (rawText || "").trim();
   if (!text) return [];
   if (text.length <= maxChars) return [{ title: labelPrefix, text, isSubSlice: false }];
@@ -213,12 +213,13 @@ export function splitByFixedSize(rawText, maxChars = 10000, labelPrefix = "Part"
   }));
 }
 
-export function sliceScriptSmart(rawText, splitMode = "auto", maxChapterChars = 14000) {
+export function sliceScriptSmart(rawText, splitMode = "auto", maxChapterChars = 25000) {
   const text = (rawText || "").trim();
   if (!text) return [];
 
   if (splitMode === "size") {
-    return splitByFixedSize(text, 10000, "Chunk");
+    const cap = maxChapterChars >= 999999 ? 25000 : maxChapterChars;
+    return splitByFixedSize(text, cap, "Chunk");
   }
 
   const lines = text.split(/\r?\n/);
@@ -247,7 +248,8 @@ export function sliceScriptSmart(rawText, splitMode = "auto", maxChapterChars = 
     if (slideSections) {
       sections = slideSections;
     } else if (sections.length <= 1) {
-      return splitByFixedSize(text, 10000, "Section");
+      const cap = maxChapterChars >= 999999 ? 25000 : maxChapterChars;
+      return splitByFixedSize(text, cap, "Section");
     }
   }
 
@@ -287,14 +289,13 @@ function parsePageMap(rawText) {
   return pageMap;
 }
 
-export function sliceByManualRanges(rawText, rangesSpec, maxChapterChars = 14000) {
+export function sliceByManualRanges(rawText, rangesSpec, maxChapterChars = 25000) {
   const text = (rawText || "").trim();
   if (!text) return [];
 
   const pageMap = parsePageMap(text);
   const spec = (rangesSpec || "").trim();
 
-  // If plain text (no PDF page markers), support === Chapter Title === dividers
   if (pageMap.size === 0) {
     const markerSplit = text.split(/^===\s*(.+?)\s*===$/m);
     if (markerSplit.length > 1) {
@@ -311,7 +312,6 @@ export function sliceByManualRanges(rawText, rangesSpec, maxChapterChars = 14000
 
   if (!spec) return [];
 
-  // Allow either one range per line ("1-18: Intro") or comma-separated ("1-18, 19-33")
   const rawEntries = spec.includes("\n") || spec.includes(":") || spec.includes("|")
     ? spec.split(/\r?\n/)
     : spec.split(",");
@@ -364,6 +364,7 @@ export function buildChunkPrompt({
   existingCourse,
   newTitle,
   mode,
+  depth = "deep",
   chunkIndex,
   totalChunks,
   chunkTitle,
@@ -381,20 +382,37 @@ export function buildChunkPrompt({
     ? existingCourse.topics.map((t) => `- "${t.id}": ${t.title}`).join("\n")
     : `(none yet — create topic starting with id "${chunkPrefix}-t1")`;
 
+  const depthDirectives = {
+    deep: `DEPTH REQUIREMENT (DEEP & EXHAUSTIVE — KLAUSUR-READY):
+- Do NOT summarize vaguely or skip details. Treat the script as exam material where every nuance matters.
+- Cover EVERY definition, comparison/distinction, model, legal paragraph (§), pros/cons list, edge case, and worked numerical example from the text.
+- Learning Path: Create 2–5 distinct nodes for this chapter if dense, each with 4–7 thorough steps: explain the *mechanism/why* (not just buzzwords), include concrete examples/numbers from the script, use \`interactive_reveal\` for "aha" reasoning or trade-offs, and end with nontrivial \`check\` questions.
+- Flashcards: Generate 12–25 atomic active-recall cards covering all key terms, distinctions, lists, legal rules, and formulas.
+- Formulas: Extract EVERY formula, ratio, or quantitative rule in the excerpt with exact variable meanings and exam pitfalls in \`notes\`.
+- Exam Questions: Generate 6–12 realistic university *Klausurfragen* (mix of \`mcq\`, \`multi\`, \`numeric\` calculations with worked steps, and \`open\` transfer/case questions with full \`modelSolution\` and point \`rubric\`).`,
+    balanced: `DEPTH REQUIREMENT (BALANCED):
+- Cover all main concepts, formulas, and examples thoroughly without padding.
+- Learning Path: 1–3 nodes (4–5 steps each). Flashcards: 8–12 cards. Formulas: all key equations. Exam Questions: 4–6 varied Klausurfragen.`,
+    compact: `DEPTH REQUIREMENT (COMPACT):
+- Focus on high-yield core definitions, main formulas, 5–8 flashcards, 1–2 concise nodes, and 3–4 practice questions.`
+  }[depth] || "";
+
   const modeRules = {
     full: "Generate `topics`, `learningPath`, `flashcards`, `formulas`, and `examQuestions` for this chapter.",
-    exam: "Generate ONLY `examQuestions` (5-10 realistic Klausurfragen covering mcq, multi, numeric, open). Set `learningPath: []`, `flashcards: []`, `formulas: []`. Reuse existing `topicId`s or add a new `topics` entry if needed.",
-    cards_formulas: "Generate ONLY `flashcards` and `formulas` (plus `topics` if new). Set `learningPath: []` and `examQuestions: []`.",
-    path: "Generate ONLY `topics` and `learningPath` nodes (3-6 interactive steps each). Set `flashcards: []`, `formulas: []`, `examQuestions: []`."
+    exam: "Generate ONLY `examQuestions` (8-14 deep, multi-step Klausurfragen covering mcq, multi, numeric, open—include realistic calculations & transfer cases). Set `learningPath: []`, `flashcards: []`, `formulas: []`. Reuse existing `topicId`s or add a `topics` entry if needed.",
+    cards_formulas: "Generate ONLY `flashcards` and `formulas` (plus `topics` if new) in high detail. Set `learningPath: []` and `examQuestions: []`.",
+    path: "Generate ONLY `topics` and `learningPath` nodes (deep, thorough steps with examples & checks). Set `flashcards: []`, `formulas: []`, `examQuestions: []`."
   }[mode] || "Generate all sections.";
 
-  return `You are a deterministic educational content compiler. Convert the chapter excerpt below ("${chunkTitle || `Part ${chunkIndex + 1}`}", chunk ${chunkIndex + 1} of ${totalChunks}) into a single valid JSON object matching StudyForge Schema v1.0.
+  return `You are a thorough university-level educational content compiler. Convert the chapter excerpt below ("${chunkTitle || `Part ${chunkIndex + 1}`}", chunk ${chunkIndex + 1} of ${totalChunks}) into a single valid JSON object matching StudyForge Schema v1.0.
+
+${depthDirectives}
 
 STRICT OUTPUT RULES:
 1. ALWAYS wrap the entire output inside a single \`\`\`json ... \`\`\` code block with NO commentary before or after.
 2. Escape every LaTeX backslash inside JSON strings (e.g. "\\\\frac{a}{b}", "\\\\beta", "\\\\sum"). Never leave raw line breaks inside string values (use \\n).
 3. Use $...$ for inline math and $$...$$ for block math.
-4. For numeric questions, verify your calculation carefully so \`correctAnswer\` matches \`modelSolution\`.
+4. For numeric questions, verify your math carefully so \`correctAnswer\` matches \`modelSolution\`.
 5. Keep \`course.id\` EXACTLY: "${courseId}".
 6. Prefix ALL new IDs with "${chunkPrefix}" so nothing collides on merge (e.g. "${chunkPrefix}-t1", "lp-${chunkPrefix}-01", "fc-${chunkPrefix}-01", "fm-${chunkPrefix}-01", "ex-${chunkPrefix}-01"). Start topic \`order\` at ${orderStart}.
 7. ${modeRules}
@@ -409,7 +427,7 @@ JSON SCHEMA:
   "course": { "id": "${courseId}", "title": "${courseTitle.replaceAll('"', '\\"')}", "subtitle": "", "icon": "📘", "accentColor": "#7c5cff", "language": "de" },
   "topics": [{ "id": "${chunkPrefix}-t1", "order": ${orderStart}, "title": "...", "description": "..." }],
   "learningPath": [{
-    "id": "lp-${chunkPrefix}-01", "topicId": "${chunkPrefix}-t1", "order": ${orderStart}, "title": "...", "estimatedMinutes": 6, "xp": 60,
+    "id": "lp-${chunkPrefix}-01", "topicId": "${chunkPrefix}-t1", "order": ${orderStart}, "title": "...", "estimatedMinutes": 7, "xp": 75,
     "steps": [
       { "type": "concept", "title": "...", "body": "Markdown + $LaTeX$" },
       { "type": "interactive_reveal", "title": "...", "body": "...", "revealLabel": "Intuition aufdecken", "revealBody": "..." },
