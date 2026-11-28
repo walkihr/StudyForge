@@ -172,28 +172,31 @@ function renderStudioChunkUi() {
   if (sel) {
     sel.innerHTML = studioChunks.map((ch, idx) => {
       const mark = studioCopiedSet.has(idx) ? "✓ " : "";
-      return `<option value="${idx}" ${idx === studioChunkIdx ? "selected" : ""}>${mark}${idx + 1}. ${ch.title} (${ch.text.length.toLocaleString()} chars)</option>`;
+      const tok = Math.round(ch.text.length / 4).toLocaleString();
+      return `<option value="${idx}" ${idx === studioChunkIdx ? "selected" : ""}>${mark}${idx + 1}. ${ch.title} (${ch.text.length.toLocaleString()} chars · ~${tok} tok)</option>`;
     }).join("");
   }
 
   const prevEl = document.getElementById("studio-chunk-preview");
   if (prevEl) {
     const snippet = cur.text.slice(0, 180).replace(/\s+/g, " ");
-    prevEl.textContent = `"${snippet}..." (${cur.text.length.toLocaleString()} chars)`;
+    const tok = Math.round(cur.text.length / 4).toLocaleString();
+    prevEl.textContent = `"${snippet}..." (${cur.text.length.toLocaleString()} chars · ~${tok} tokens)`;
   }
 }
 
 function rebuildStudioChunks() {
   const raw = document.getElementById("studio-raw-text")?.value || "";
   const splitMode = document.getElementById("studio-split-mode")?.value || "auto";
+  const maxChars = Number(document.getElementById("studio-max-chars")?.value || 25000);
   const manualBox = document.getElementById("studio-manual-box");
   if (manualBox) manualBox.classList.toggle("hidden", splitMode !== "manual");
 
   if (splitMode === "manual") {
     const spec = document.getElementById("studio-manual-ranges")?.value || "";
-    studioChunks = sliceByManualRanges(raw, spec, 14000);
+    studioChunks = sliceByManualRanges(raw, spec, maxChars);
   } else {
-    studioChunks = sliceScriptSmart(raw, splitMode, 14000);
+    studioChunks = sliceScriptSmart(raw, splitMode, maxChars);
   }
   studioChunkIdx = 0;
   studioCopiedSet = new Set();
@@ -300,6 +303,7 @@ function wireEvents() {
 
   document.getElementById("studio-raw-text")?.addEventListener("input", rebuildStudioChunks);
   document.getElementById("studio-split-mode")?.addEventListener("change", rebuildStudioChunks);
+  document.getElementById("studio-max-chars")?.addEventListener("change", rebuildStudioChunks);
   document.getElementById("studio-manual-ranges")?.addEventListener("input", rebuildStudioChunks);
   document.getElementById("studio-prefill-manual-btn")?.addEventListener("click", () => {
     const raw = document.getElementById("studio-raw-text")?.value || "";
@@ -327,12 +331,14 @@ function wireEvents() {
     const existingCourse = targetVal === "__new__" ? null : store.courses[targetVal];
     const newTitle = document.getElementById("studio-new-title")?.value.trim() || "Mein Kurs";
     const mode = document.getElementById("studio-mode")?.value || "full";
+    const depth = document.getElementById("studio-depth")?.value || "deep";
     const cur = studioChunks[studioChunkIdx];
 
     const prompt = buildChunkPrompt({
       existingCourse,
       newTitle,
       mode,
+      depth,
       chunkIndex: studioChunkIdx,
       totalChunks: studioChunks.length,
       chunkTitle: cur.title,
