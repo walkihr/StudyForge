@@ -1,6 +1,6 @@
 /**
- * Client-side line-preserving PDF/Text extraction, chapter & slide-deck
- * smart slicing for scripts of any length, and deterministic AI prompt generation.
+ * Client-side line-preserving PDF/Text extraction, automatic & manual
+ * chapter/page-range slicing, and deterministic AI prompt generation.
  */
 
 const PDFJS_VER = "6.5.438";
@@ -242,7 +242,6 @@ export function sliceScriptSmart(rawText, splitMode = "auto", maxChapterChars = 
     sections.push({ title: currentTitle, text: currentLines.join("\n").trim() });
   }
 
-  // If numbered headings weren't found, try Slide-Deck section detection (e.g. repeated slide footers)
   if (sections.length <= 2) {
     const slideSections = sliceSlideDeckByLabels(text);
     if (slideSections) {
@@ -276,6 +275,89 @@ export function sliceScriptSmart(rawText, splitMode = "auto", maxChapterChars = 
     }
   }
   return finalChunks;
+}
+
+function parsePageMap(rawText) {
+  const pageBlocks = (rawText || "").split(/(?=^--- Seite \/ Page \d+ ---$)/m);
+  const pageMap = new Map();
+  for (const blk of pageBlocks) {
+    const m = blk.match(/^--- Seite \/ Page (\d+) ---/);
+    if (m) pageMap.set(Number(m[1]), blk.trim());
+  }
+  return pageMap;
+}
+
+export function sliceByManualRanges(rawText, rangesSpec, maxChapterChars = 14000) {
+  const text = (rawText || "").trim();
+  if (!text) return [];
+
+  const pageMap = parsePageMap(text);
+  const spec = (rangesSpec || "").trim();
+
+  // If plain text (no PDF page markers), support === Chapter Title === dividers
+  if (pageMap.size === 0) {
+    const markerSplit = text.split(/^===\s*(.+?)\s*===$/m);
+    if (markerSplit.length > 1) {
+      const out = [];
+      for (let i = 1; i < markerSplit.length; i += 2) {
+        const title = markerSplit[i].trim() || `Chapter ${(i + 1) / 2}`;
+        const body = (markerSplit[i + 1] || "").trim();
+        if (body) out.push(...splitByFixedSize(body, maxChapterChars, title));
+      }
+      return out;
+    }
+    return [{ title: "Manual Input", text, isSubSlice: false }];
+  }
+
+  if (!spec) return [];
+
+  // Allow either one range per line ("1-18: Intro") or comma-separated ("1-18, 19-33")
+  const rawEntries = spec.includes("\n") || spec.includes(":") || spec.includes("|")
+    ? spec.split(/\r?\n/)
+    : spec.split(",");
+
+  const result = [];
+  for (const rawLine of rawEntries) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const m = line.match(/^(\d+)(?:\s*[-–]\s*(\d+))?(?:\s*[:|]\s*(.+))?$/);
+    if (!m) continue;
+
+    const start = Number(m[1]);
+    const end = m[2] ? Number(m[2]) : start;
+    const lo = Math.min(start, end);
+    const hi = Math.max(start, end);
+    const title = m[3]?.trim() || (lo === hi ? `Seite ${lo}` : `Seiten ${lo}-${hi}`);
+
+    const collected = [];
+    for (let p = lo; p <= hi; p++) {
+      if (pageMap.has(p)) collected.push(pageMap.get(p));
+    }
+    if (!collected.length) continue;
+
+    const combined = collected.join("\n\n");
+    if (combined.length > maxChapterChars) {
+      result.push(...splitByFixedSize(combined, maxChapterChars, title));
+    } else {
+      result.push({ title, text: combined, isSubSlice: false });
+    }
+  }
+  return result;
+}
+
+export function extractDetectedPageRangesText(rawText) {
+  const sections = sliceScriptSmart(rawText, "auto", 999999);
+  const lines = [];
+  for (const sec of sections) {
+    const matches = [...sec.text.matchAll(/^--- Seite \/ Page (\d+) ---$/gm)].map((m) => Number(m[1]));
+    if (matches.length) {
+      const first = matches[0];
+      const last = matches[matches.length - 1];
+      const range = first === last ? `${first}` : `${first}-${last}`;
+      lines.push(`${range}: ${sec.title}`);
+    }
+  }
+  return lines.join("\n");
 }
 
 export function buildChunkPrompt({
