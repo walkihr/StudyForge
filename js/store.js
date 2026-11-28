@@ -2,7 +2,8 @@ import {
   initFirebaseSync,
   pushProgressCloud,
   pushCourseCloud,
-  deleteCourseCloud
+  deleteCourseCloud,
+  pullAllCloudOnce
 } from "./firebase-sync.js";
 import { reviewCard } from "./srs.js";
 
@@ -25,6 +26,7 @@ function defaultProgress() {
     topicStats: {},
     examHistory: [],
     daily: {},
+    deletedCourses: {},
     updatedAt: 0
   };
 }
@@ -41,6 +43,7 @@ class Store {
     };
     this.listeners = new Set();
     this.syncTimer = null;
+    this.initialCourseSyncDone = false;
   }
 
   loadLocal(key, fallback) {
@@ -66,21 +69,60 @@ class Store {
     for (const fn of this.listeners) fn(this);
   }
 
+  applyRemoteCourses(remoteCourses) {
+    let changed = false;
+    const deletedMap = this.progress.deletedCourses || {};
+
+    for (const [id, rc] of Object.entries(remoteCourses)) {
+      const delAt = deletedMap[id] || 0;
+      if (delAt > (rc.updatedAt || 0)) continue;
+      if (!this.courses[id] || (rc.updatedAt || 0) > (this.courses[id].updatedAt || 0)) {
+        this.courses[id] = rc;
+        changed = true;
+      }
+    }
+
+    // Upload any local-only courses automatically on first sync after sign-in
+    if (!this.initialCourseSyncDone) {
+      this.initialCourseSyncDone = true;
+      for (const [id, lc] of Object.entries(this.courses)) {
+        if (!remoteCourses[id] || (lc.updatedAt || 0) > (remoteCourses[id].updatedAt || 0)) {
+          pushCourseCloud(lc).catch(console.warn);
+        }
+      }
+    }
+
+    if (changed) {
+      this.saveLocal();
+      this.emit();
+    }
+  }
+
   async initCloud(onAuthUiUpdate) {
     await initFirebaseSync({
       onAuthChange: (user) => {
+        this.initialCourseSyncDone = false;
         onAuthUiUpdate?.(user);
         this.emit();
+      },
+      onSyncError: () => {
+        onAuthUiUpdate?.();
       },
       onRemoteProgress: (remote) => {
         if ((remote?.updatedAt || 0) > (this.progress.updatedAt || 0)) {
           this.progress = { ...defaultProgress(), ...remote };
+          // Remove locally cached courses that were deleted on another device
+          for (const [cid, delAt] of Object.entries(this.progress.deletedCourses || {})) {
+            if (this.courses[cid] && delAt > (this.courses[cid].updatedAt || 0)) {
+              delete this.courses[cid];
+            }
+          }
           this.saveLocal();
           this.emit();
         }
       },
       onRemoteEmptyProgress: () => {
-        if (this.progress.xp > 0 || Object.keys(this.progress.daily).length > 0) {
+        if (this.progress.xp > 0 || Object.keys(this.progress.daily).length > 0 || Object.keys(this.courses).length > 0) {
           pushProgressCloud(this.progress).catch(console.warn);
         }
         for (const c of Object.values(this.courses)) {
@@ -88,28 +130,36 @@ class Store {
         }
       },
       onRemoteCourses: (remoteCourses) => {
-        let changed = false;
-        for (const [id, rc] of Object.entries(remoteCourses)) {
-          if (!this.courses[id] || (rc.updatedAt || 0) > (this.courses[id].updatedAt || 0)) {
-            this.courses[id] = rc;
-            changed = true;
-          }
-        }
-        if (changed) {
-          this.saveLocal();
-          this.emit();
-        }
+        this.applyRemoteCourses(remoteCourses);
+        onAuthUiUpdate?.();
       }
     });
   }
 
-  forcePushAll() {
-    this.progress.updatedAt = Date.now();
+  async forcePushAll() {
+    this.progress.updatedAt = Math.max(this.progress.updatedAt || 0, Date.now());
     this.saveLocal();
-    pushProgressCloud(this.progress).catch(console.warn);
+    const remote = await pullAllCloudOnce();
+
+    // Merge remote courses in, push local-only/newer courses up
+    this.initialCourseSyncDone = false;
+    this.applyRemoteCourses(remote.courses);
     for (const c of Object.values(this.courses)) {
-      pushCourseCloud(c).catch(console.warn);
+      const rc = remote.courses[c.course.id];
+      if (!rc || (c.updatedAt || 0) >= (rc.updatedAt || 0)) {
+        await pushCourseCloud(c);
+      }
     }
+
+    if (remote.progress && (remote.progress.updatedAt || 0) > (this.progress.updatedAt || 0)) {
+      this.progress = { ...defaultProgress(), ...remote.progress };
+      this.saveLocal();
+    } else {
+      await pushProgressCloud(this.progress);
+    }
+
+    this.emit();
+    return { localCount: Object.keys(this.courses).length };
   }
 
   touchProgress(scheduleCloud = true, emitRender = true) {
@@ -151,7 +201,11 @@ class Store {
   }
 
   upsertCourse(courseObj) {
-    this.courses[courseObj.course.id] = courseObj;
+    const id = courseObj.course.id;
+    if (this.progress.deletedCourses?.[id]) {
+      delete this.progress.deletedCourses[id];
+    }
+    this.courses[id] = courseObj;
     this.saveLocal();
     pushCourseCloud(courseObj).catch(console.warn);
     this.emit();
@@ -163,6 +217,8 @@ class Store {
     delete this.progress.flashcards[courseId];
     delete this.progress.topicStats[courseId];
     this.progress.examHistory = this.progress.examHistory.filter((e) => e.courseId !== courseId);
+    if (!this.progress.deletedCourses) this.progress.deletedCourses = {};
+    this.progress.deletedCourses[courseId] = Date.now();
     if (this.ui.courseId === courseId) {
       this.ui.view = "landing";
       this.ui.courseId = null;
