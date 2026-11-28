@@ -4,6 +4,8 @@ import { parseAndValidateCourseJson, mergeCourseChunk } from "./merger.js";
 import {
   extractTextFromFile,
   sliceScriptSmart,
+  sliceByManualRanges,
+  extractDetectedPageRangesText,
   buildChunkPrompt
 } from "./script-studio.js";
 import {
@@ -184,7 +186,15 @@ function renderStudioChunkUi() {
 function rebuildStudioChunks() {
   const raw = document.getElementById("studio-raw-text")?.value || "";
   const splitMode = document.getElementById("studio-split-mode")?.value || "auto";
-  studioChunks = sliceScriptSmart(raw, splitMode, 14000);
+  const manualBox = document.getElementById("studio-manual-box");
+  if (manualBox) manualBox.classList.toggle("hidden", splitMode !== "manual");
+
+  if (splitMode === "manual") {
+    const spec = document.getElementById("studio-manual-ranges")?.value || "";
+    studioChunks = sliceByManualRanges(raw, spec, 14000);
+  } else {
+    studioChunks = sliceScriptSmart(raw, splitMode, 14000);
+  }
   studioChunkIdx = 0;
   studioCopiedSet = new Set();
   renderStudioChunkUi();
@@ -278,7 +288,7 @@ function wireEvents() {
       const titleInp = document.getElementById("studio-new-title");
       if (titleInp && !titleInp.value) titleInp.value = file.name.replace(/\.[^.]+$/, "");
       rebuildStudioChunks();
-      if (status) status.textContent = `Loaded ${file.name} (${studioChunks.length} chapter(s) detected)`;
+      if (status) status.textContent = `Loaded ${file.name} (${studioChunks.length} chapter(s))`;
     } catch (err) {
       if (status) status.textContent = "";
       if (errBox) {
@@ -290,6 +300,15 @@ function wireEvents() {
 
   document.getElementById("studio-raw-text")?.addEventListener("input", rebuildStudioChunks);
   document.getElementById("studio-split-mode")?.addEventListener("change", rebuildStudioChunks);
+  document.getElementById("studio-manual-ranges")?.addEventListener("input", rebuildStudioChunks);
+  document.getElementById("studio-prefill-manual-btn")?.addEventListener("click", () => {
+    const raw = document.getElementById("studio-raw-text")?.value || "";
+    const rangesEl = document.getElementById("studio-manual-ranges");
+    if (rangesEl && raw) {
+      rangesEl.value = extractDetectedPageRangesText(raw);
+      rebuildStudioChunks();
+    }
+  });
 
   document.getElementById("studio-chunk-select")?.addEventListener("change", (e) => {
     studioChunkIdx = Number(e.target.value);
