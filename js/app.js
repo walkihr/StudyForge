@@ -216,7 +216,10 @@ function refreshSyncModal() {
     connected.classList.remove("hidden");
   } else {
     banner.textContent = t(lang, "syncOffline");
-    if (diagBox) diagBox.textContent = `Local courses: ${localCount}`;
+    if (diagBox) {
+      diagBox.innerHTML = `Local courses: ${localCount}` +
+        (diag.lastError ? `<div class="error-box mt-1">${diag.lastError}</div>` : "");
+    }
     authForm.classList.remove("hidden");
     connected.classList.add("hidden");
   }
@@ -389,37 +392,50 @@ function wireEvents() {
   // Sync Modal
   const syncErr = document.getElementById("sync-error-box");
   const syncFb = document.getElementById("sync-feedback-box");
-  const runSyncAction = async (fn, successMsg = null) => {
+  const runSyncAction = async (btn, busyLabel, fn, successMsg = null) => {
     syncErr?.classList.add("hidden");
     syncFb?.classList.add("hidden");
+    const orig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = busyLabel;
+    }
     try {
       await fn();
       refreshSyncModal();
+      updateSyncBadge();
       if (successMsg && syncFb) {
         syncFb.textContent = successMsg;
         syncFb.classList.remove("hidden");
       }
     } catch (err) {
       if (syncErr) {
-        syncErr.textContent = err.message;
+        syncErr.textContent = err.message || String(err);
         syncErr.classList.remove("hidden");
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = orig;
       }
     }
   };
 
-  document.getElementById("sync-signin-btn")?.addEventListener("click", () => {
-    const email = document.getElementById("sync-email").value.trim();
-    const pw = document.getElementById("sync-password").value;
-    runSyncAction(() => signInEmail(email, pw));
+  document.getElementById("sync-signin-btn")?.addEventListener("click", (e) => {
+    const email = document.getElementById("sync-email")?.value.trim() || "";
+    const pw = document.getElementById("sync-password")?.value || "";
+    runSyncAction(e.currentTarget, "Signing in...", () => signInEmail(email, pw));
   });
-  document.getElementById("sync-signup-btn")?.addEventListener("click", () => {
-    const email = document.getElementById("sync-email").value.trim();
-    const pw = document.getElementById("sync-password").value;
-    runSyncAction(() => signUpEmail(email, pw));
+  document.getElementById("sync-signup-btn")?.addEventListener("click", (e) => {
+    const email = document.getElementById("sync-email")?.value.trim() || "";
+    const pw = document.getElementById("sync-password")?.value || "";
+    runSyncAction(e.currentTarget, "Creating...", () => signUpEmail(email, pw));
   });
-  document.getElementById("sync-signout-btn")?.addEventListener("click", () => runSyncAction(signOutUser));
-  document.getElementById("sync-now-btn")?.addEventListener("click", () => {
-    runSyncAction(async () => {
+  document.getElementById("sync-signout-btn")?.addEventListener("click", (e) => {
+    runSyncAction(e.currentTarget, "Signing out...", signOutUser);
+  });
+  document.getElementById("sync-now-btn")?.addEventListener("click", (e) => {
+    runSyncAction(e.currentTarget, "Syncing...", async () => {
       const res = await store.forcePushAll();
       if (syncFb) {
         syncFb.textContent = `✓ Synced ${res.localCount} course(s) & all progress with cloud.`;
@@ -427,9 +443,9 @@ function wireEvents() {
       }
     });
   });
-  document.getElementById("save-firebase-config-btn")?.addEventListener("click", () => {
-    runSyncAction(async () => {
-      const cfg = parseLooseFirebaseConfig(document.getElementById("sync-config-input").value);
+  document.getElementById("save-firebase-config-btn")?.addEventListener("click", (e) => {
+    runSyncAction(e.currentTarget, "Connecting...", async () => {
+      const cfg = parseLooseFirebaseConfig(document.getElementById("sync-config-input")?.value || "");
       saveFirebaseConfig(cfg);
       await initFirebaseSync();
     }, "✓ Firebase config saved & connected.");
@@ -445,12 +461,16 @@ function wireEvents() {
 async function bootstrap() {
   wireEvents();
   store.subscribe(() => renderApp());
-  await store.initCloud(() => {
-    updateSyncBadge();
-    if (!document.getElementById("sync-modal")?.classList.contains("hidden")) {
-      refreshSyncModal();
-    }
-  });
+  try {
+    await store.initCloud(() => {
+      updateSyncBadge();
+      if (!document.getElementById("sync-modal")?.classList.contains("hidden")) {
+        refreshSyncModal();
+      }
+    });
+  } catch (err) {
+    console.warn("Cloud init failed, continuing locally:", err);
+  }
   renderApp();
 }
 
