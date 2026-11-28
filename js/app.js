@@ -3,7 +3,7 @@ import { t } from "./i18n.js";
 import { parseAndValidateCourseJson, mergeCourseChunk } from "./merger.js";
 import {
   extractTextFromFile,
-  splitScriptIntoChunks,
+  sliceScriptSmart,
   buildChunkPrompt
 } from "./script-studio.js";
 import {
@@ -27,6 +27,7 @@ const root = document.getElementById("app-root");
 let pendingMerge = null;
 let studioChunks = [];
 let studioChunkIdx = 0;
+let studioCopiedSet = new Set();
 
 function applyStaticI18n() {
   const lang = store.progress.lang;
@@ -152,20 +153,34 @@ function refreshStudioCourses() {
   titleInp.classList.toggle("hidden", sel.value !== "__new__");
 }
 
-function updateStudioChunks() {
-  const raw = document.getElementById("studio-raw-text").value;
-  studioChunks = splitScriptIntoChunks(raw, 9000);
-  if (studioChunkIdx >= studioChunks.length) studioChunkIdx = 0;
-
+function renderStudioChunkUi() {
   const box = document.getElementById("studio-chunks-box");
   if (!studioChunks.length) {
     box.classList.add("hidden");
     return;
   }
   box.classList.remove("hidden");
-  document.getElementById("studio-chunk-label").textContent = `Chunk ${studioChunkIdx + 1} / ${studioChunks.length}`;
-  const snippet = studioChunks[studioChunkIdx].slice(0, 180).replace(/\s+/g, " ");
-  document.getElementById("studio-chunk-preview").textContent = `"${snippet}..." (${studioChunks[studioChunkIdx].length} chars)`;
+  const cur = studioChunks[studioChunkIdx];
+  document.getElementById("studio-chunk-label").textContent =
+    `Chapter ${studioChunkIdx + 1} / ${studioChunks.length}: ${cur.title}`;
+
+  const sel = document.getElementById("studio-chunk-select");
+  sel.innerHTML = studioChunks.map((ch, idx) => {
+    const mark = studioCopiedSet.has(idx) ? "✓ " : "";
+    return `<option value="${idx}" ${idx === studioChunkIdx ? "selected" : ""}>${mark}${idx + 1}. ${ch.title} (${ch.text.length.toLocaleString()} chars)</option>`;
+  }).join("");
+
+  const snippet = cur.text.slice(0, 180).replace(/\s+/g, " ");
+  document.getElementById("studio-chunk-preview").textContent = `"${snippet}..." (${cur.text.length.toLocaleString()} chars)`;
+}
+
+function rebuildStudioChunks() {
+  const raw = document.getElementById("studio-raw-text").value;
+  const splitMode = document.getElementById("studio-split-mode").value;
+  studioChunks = sliceScriptSmart(raw, splitMode, 14000);
+  studioChunkIdx = 0;
+  studioCopiedSet = new Set();
+  renderStudioChunkUi();
 }
 
 function refreshSyncModal() {
@@ -249,9 +264,8 @@ function wireEvents() {
       document.getElementById("studio-raw-text").value = text;
       const titleInp = document.getElementById("studio-new-title");
       if (!titleInp.value) titleInp.value = file.name.replace(/\.[^.]+$/, "");
-      status.textContent = `Loaded ${file.name} (${text.length} chars)`;
-      studioChunkIdx = 0;
-      updateStudioChunks();
+      rebuildStudioChunks();
+      status.textContent = `Loaded ${file.name} (${studioChunks.length} chapter(s) detected)`;
     } catch (err) {
       status.textContent = "";
       errBox.textContent = `Could not read file: ${err.message}`;
@@ -259,15 +273,18 @@ function wireEvents() {
     }
   });
 
-  document.getElementById("studio-raw-text").addEventListener("input", () => {
-    studioChunkIdx = 0;
-    updateStudioChunks();
+  document.getElementById("studio-raw-text").addEventListener("input", rebuildStudioChunks);
+  document.getElementById("studio-split-mode").addEventListener("change", rebuildStudioChunks);
+
+  document.getElementById("studio-chunk-select").addEventListener("change", (e) => {
+    studioChunkIdx = Number(e.target.value);
+    renderStudioChunkUi();
   });
   document.getElementById("studio-prev-chunk").addEventListener("click", () => {
-    if (studioChunkIdx > 0) { studioChunkIdx -= 1; updateStudioChunks(); }
+    if (studioChunkIdx > 0) { studioChunkIdx -= 1; renderStudioChunkUi(); }
   });
   document.getElementById("studio-next-chunk").addEventListener("click", () => {
-    if (studioChunkIdx < studioChunks.length - 1) { studioChunkIdx += 1; updateStudioChunks(); }
+    if (studioChunkIdx < studioChunks.length - 1) { studioChunkIdx += 1; renderStudioChunkUi(); }
   });
 
   document.getElementById("studio-copy-prompt-btn").addEventListener("click", async () => {
@@ -276,6 +293,7 @@ function wireEvents() {
     const existingCourse = targetVal === "__new__" ? null : store.courses[targetVal];
     const newTitle = document.getElementById("studio-new-title").value.trim() || "Mein Kurs";
     const mode = document.getElementById("studio-mode").value;
+    const cur = studioChunks[studioChunkIdx];
 
     const prompt = buildChunkPrompt({
       existingCourse,
@@ -283,9 +301,13 @@ function wireEvents() {
       mode,
       chunkIndex: studioChunkIdx,
       totalChunks: studioChunks.length,
-      chunkText: studioChunks[studioChunkIdx]
+      chunkTitle: cur.title,
+      chunkText: cur.text
     });
     await navigator.clipboard.writeText(prompt);
+    studioCopiedSet.add(studioChunkIdx);
+    renderStudioChunkUi();
+
     const btn = document.getElementById("studio-copy-prompt-btn");
     const orig = btn.textContent;
     btn.textContent = "✓ Copied! Paste into your AI";
