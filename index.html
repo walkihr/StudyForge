@@ -56,7 +56,7 @@
       <!-- Panel 1: Script Studio -->
       <div id="imp-panel-studio">
         <p class="muted" style="margin-top:0; font-size:0.88rem;">
-          Upload a PDF or text script of any length. Let StudyForge auto-slice by chapter, or switch to <strong>Manual</strong> to enter your exact slide/page ranges.
+          Upload a PDF or text script of any length. Choose your slicing mode, chunk size, and AI depth so nothing gets skipped.
         </p>
 
         <div class="row-gap">
@@ -76,22 +76,42 @@
         </div>
 
         <div class="row-gap">
-          <div class="field" style="flex:1; min-width:220px;">
+          <div class="field" style="flex:1; min-width:210px;">
             <label>What should the AI generate?</label>
             <select id="studio-mode">
               <option value="full">Full Chapter (Path + Cards + Formulas + Klausurfragen)</option>
-              <option value="exam">Klausurfragen Only (Extra exam practice)</option>
+              <option value="exam">Klausurfragen Only (Deep exam practice)</option>
               <option value="cards_formulas">Karteikarten + Formelsammlung Only</option>
               <option value="path">Learning Path Only</option>
             </select>
           </div>
-          <div class="field" style="flex:1; min-width:220px;">
+          <div class="field" style="flex:1; min-width:210px;">
+            <label>Detail Level (Prompt Depth)</label>
+            <select id="studio-depth">
+              <option value="deep">Deep &amp; Exhaustive (Klausur-Ready, No Skipping)</option>
+              <option value="balanced">Balanced (Core Concepts + Practice)</option>
+              <option value="compact">Compact Overview</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row-gap">
+          <div class="field" style="flex:1; min-width:210px;">
             <label>Chapter Slicing Mode</label>
             <select id="studio-split-mode">
               <option value="auto">Auto: By Chapter &amp; Slide Footer</option>
               <option value="top">Top-Level Chapters Only (Kapitel 1, 2...)</option>
               <option value="manual">Manual: Custom Page Ranges (e.g. 1-18: Intro)</option>
-              <option value="size">Fixed Size (~10,000 chars)</option>
+              <option value="size">Fixed Size</option>
+            </select>
+          </div>
+          <div class="field" style="flex:1; min-width:210px;">
+            <label>Max Chunk Size (Input Budget)</label>
+            <select id="studio-max-chars">
+              <option value="14000">~14,000 chars (~3.5k tokens — Maximum Detail)</option>
+              <option value="25000" selected>~25,000 chars (~6.2k tokens — Recommended)</option>
+              <option value="45000">~45,000 chars (~11k tokens — Large Chapters)</option>
+              <option value="999999">No Sub-Slicing (Keep Full Chapters Whole)</option>
             </select>
           </div>
         </div>
