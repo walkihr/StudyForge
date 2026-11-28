@@ -1,6 +1,6 @@
 /**
- * Client-side PDF/Text extraction, smart chunking, and automatic
- * deterministic AI prompt generation inside StudyForge.
+ * Client-side line-preserving PDF/Text extraction, chapter-based smart slicing
+ * for scripts of any length, and deterministic AI prompt generation.
  */
 
 const PDFJS_VER = "6.5.438";
@@ -31,11 +31,37 @@ export async function extractTextFromFile(file) {
   const buf = await file.arrayBuffer();
   const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
   const pages = [];
+
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdfjs.getPage(p);
     const content = await page.getTextContent();
-    const text = content.items.map((it) => it.str).join(" ").replace(/\s{2,}/g, " ").trim();
-    if (text) pages.push(`--- Seite / Page ${p} ---\n${text}`);
+    const lines = [];
+    let currentLine = "";
+    let lastY = null;
+
+    for (const item of content.items) {
+      const str = item.str || "";
+      const y = item.transform ? item.transform[5] : null;
+      const yChanged = lastY !== null && y !== null && Math.abs(y - lastY) > 3;
+
+      if (yChanged && currentLine.trim()) {
+        lines.push(currentLine.trim());
+        currentLine = str;
+      } else {
+        currentLine += (currentLine && str && !currentLine.endsWith(" ") && !str.startsWith(" ") ? " " : "") + str;
+      }
+      if (item.hasEOL && currentLine.trim()) {
+        lines.push(currentLine.trim());
+        currentLine = "";
+        lastY = null;
+      } else if (y !== null) {
+        lastY = y;
+      }
+    }
+    if (currentLine.trim()) lines.push(currentLine.trim());
+
+    const pageText = lines.join("\n").trim();
+    if (pageText) pages.push(`--- Seite / Page ${p} ---\n${pageText}`);
   }
   return pages.join("\n\n");
 }
@@ -48,35 +74,143 @@ export function slugifyCourseId(title) {
     .replace(/^-+|-+$/g, "") || "my-course";
 }
 
-export function splitScriptIntoChunks(rawText, maxChars = 9000) {
+function isTocLine(line) {
+  return /\.{3,}\s*\d+\s*$/.test(line) || /\s{4,}\d{1,4}\s*$/.test(line);
+}
+
+function detectChapterHeading(rawLine, splitMode) {
+  const line = rawLine.trim();
+  if (!line || line.length < 3 || line.length > 110) return null;
+  if (line.startsWith("--- Seite / Page")) return null;
+  if (isTocLine(line)) return null;
+  if (/[,;=]$/.test(line)) return null;
+
+  // Explicit chapter words & legal paragraphs
+  if (/^(?:kapitel|chapter|teil|abschnitt|vorlesung|lektion|modul|unit|section)\s+(?:\d+|[IVXLCDM]+)\b/i.test(line)) {
+    return line;
+  }
+  if (/^§\s*\d+[a-z]?\b/.test(line)) {
+    return line;
+  }
+
+  // Markdown headings
+  const md = line.match(/^(#{1,3})\s+(.+)$/);
+  if (md) {
+    if (splitMode === "top" && md[1].length > 2) return null;
+    return md[2].trim();
+  }
+
+  // Numbered headings: "1. Title" or "5.1.2 Title" (exclude years like 2024 or decimals like 3.5 %)
+  const numMatch = splitMode === "top"
+    ? line.match(/^(\d{1,2})\.?\s+([A-ZÄÖÜ][^\n]{2,100})$/)
+    : line.match(/^(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+([A-ZÄÖÜ][^\n]{2,100})$/);
+
+  if (numMatch) {
+    const firstNum = Number(numMatch[1].split(".")[0]);
+    if (firstNum >= 1 && firstNum <= 50 && !/^(?:Prozent|%|Euro|EUR|USD|Mio|Mrd)\b/i.test(numMatch[2])) {
+      return line;
+    }
+  }
+
+  return null;
+}
+
+export function splitByFixedSize(rawText, maxChars = 10000, labelPrefix = "Part") {
   const text = (rawText || "").trim();
   if (!text) return [];
-  if (text.length <= maxChars) return [text];
+  if (text.length <= maxChars) return [{ title: labelPrefix, text, isSubSlice: false }];
 
   const blocks = text.split(/\n{2,}/);
-  const chunks = [];
+  const rawParts = [];
   let current = "";
 
   for (const block of blocks) {
     if (block.length > maxChars) {
       if (current) {
-        chunks.push(current.trim());
+        rawParts.push(current.trim());
         current = "";
       }
       for (let i = 0; i < block.length; i += maxChars) {
-        chunks.push(block.slice(i, i + maxChars).trim());
+        rawParts.push(block.slice(i, i + maxChars).trim());
       }
       continue;
     }
     if ((current + "\n\n" + block).length > maxChars && current) {
-      chunks.push(current.trim());
+      rawParts.push(current.trim());
       current = block;
     } else {
       current = current ? `${current}\n\n${block}` : block;
     }
   }
-  if (current.trim()) chunks.push(current.trim());
-  return chunks;
+  if (current.trim()) rawParts.push(current.trim());
+
+  return rawParts.map((part, idx) => ({
+    title: rawParts.length > 1 ? `${labelPrefix} (${idx + 1}/${rawParts.length})` : labelPrefix,
+    text: part,
+    isSubSlice: rawParts.length > 1
+  }));
+}
+
+export function sliceScriptSmart(rawText, splitMode = "auto", maxChapterChars = 14000) {
+  const text = (rawText || "").trim();
+  if (!text) return [];
+
+  if (splitMode === "size") {
+    return splitByFixedSize(text, 10000, "Chunk");
+  }
+
+  const lines = text.split(/\r?\n/);
+  const sections = [];
+  let currentTitle = "Intro / Vorwort";
+  let currentLines = [];
+
+  for (const line of lines) {
+    const heading = detectChapterHeading(line, splitMode);
+    if (heading) {
+      if (currentLines.join("\n").trim()) {
+        sections.push({ title: currentTitle, text: currentLines.join("\n").trim() });
+      }
+      currentTitle = heading.replace(/^#+\s*/, "");
+      currentLines = [line];
+    } else {
+      currentLines.push(line);
+    }
+  }
+  if (currentLines.join("\n").trim()) {
+    sections.push({ title: currentTitle, text: currentLines.join("\n").trim() });
+  }
+
+  // Fallback if no chapters were detected
+  if (sections.length <= 1) {
+    return splitByFixedSize(text, 10000, "Section");
+  }
+
+  // Merge tiny stubs (< 450 chars, e.g. title slides or TOC pages) into adjacent section
+  const merged = [];
+  for (let i = 0; i < sections.length; i++) {
+    const sec = sections[i];
+    if (sec.text.length < 450 && i < sections.length - 1) {
+      sections[i + 1].text = `${sec.text}\n\n${sections[i + 1].text}`;
+      if (merged.length === 0 && sections[i + 1].title === "Intro / Vorwort") {
+        sections[i + 1].title = sec.title;
+      }
+    } else if (sec.text.length < 450 && merged.length > 0) {
+      merged[merged.length - 1].text += `\n\n${sec.text}`;
+    } else {
+      merged.push(sec);
+    }
+  }
+
+  // Sub-slice any giant chapter that exceeds maxChapterChars
+  const finalChunks = [];
+  for (const sec of merged) {
+    if (sec.text.length > maxChapterChars) {
+      finalChunks.push(...splitByFixedSize(sec.text, maxChapterChars, sec.title));
+    } else {
+      finalChunks.push({ title: sec.title, text: sec.text, isSubSlice: false });
+    }
+  }
+  return finalChunks;
 }
 
 export function buildChunkPrompt({
@@ -85,6 +219,7 @@ export function buildChunkPrompt({
   mode,
   chunkIndex,
   totalChunks,
+  chunkTitle,
   chunkText
 }) {
   const isNew = !existingCourse;
@@ -97,16 +232,16 @@ export function buildChunkPrompt({
 
   const existingTopicsText = existingCourse?.topics?.length
     ? existingCourse.topics.map((t) => `- "${t.id}": ${t.title}`).join("\n")
-    : "(none yet — create 1-3 topics starting with id \"" + chunkPrefix + "-topic-1\")";
+    : `(none yet — create topic starting with id "${chunkPrefix}-t1")`;
 
   const modeRules = {
-    full: "Generate `topics`, `learningPath`, `flashcards`, `formulas`, and `examQuestions` for this chunk.",
-    exam: "Generate ONLY `examQuestions` (5-10 realistic Klausurfragen covering mcq, multi, numeric, open). Set `learningPath: []`, `flashcards: []`, `formulas: []`. Reuse existing `topicId`s or add new `topics` only if needed.",
+    full: "Generate `topics`, `learningPath`, `flashcards`, `formulas`, and `examQuestions` for this chapter.",
+    exam: "Generate ONLY `examQuestions` (5-10 realistic Klausurfragen covering mcq, multi, numeric, open). Set `learningPath: []`, `flashcards: []`, `formulas: []`. Reuse existing `topicId`s or add a new `topics` entry if needed.",
     cards_formulas: "Generate ONLY `flashcards` and `formulas` (plus `topics` if new). Set `learningPath: []` and `examQuestions: []`.",
     path: "Generate ONLY `topics` and `learningPath` nodes (3-6 interactive steps each). Set `flashcards: []`, `formulas: []`, `examQuestions: []`."
   }[mode] || "Generate all sections.";
 
-  return `You are a deterministic educational content compiler. Convert the script excerpt below (Part ${chunkIndex + 1} of ${totalChunks}) into a single valid JSON object matching StudyForge Schema v1.0.
+  return `You are a deterministic educational content compiler. Convert the chapter excerpt below ("${chunkTitle || `Part ${chunkIndex + 1}`}", chunk ${chunkIndex + 1} of ${totalChunks}) into a single valid JSON object matching StudyForge Schema v1.0.
 
 STRICT OUTPUT RULES:
 1. ALWAYS wrap the entire output inside a single \`\`\`json ... \`\`\` code block with NO commentary before or after.
@@ -139,6 +274,6 @@ JSON SCHEMA:
   "examQuestions": [{ "id": "ex-${chunkPrefix}-01", "topicId": "${chunkPrefix}-t1", "difficulty": "easy | medium | hard", "points": 4, "questionType": "mcq | multi | numeric | open", "prompt": "...", "options": ["..."], "correctIndex": 0, "correctIndices": [0,1], "correctAnswer": 0.25, "tolerance": 0.01, "unit": "", "modelSolution": "...", "rubric": ["..."] }]
 }
 
-SOURCE SCRIPT (PART ${chunkIndex + 1}/${totalChunks}):
+CHAPTER TEXT (${chunkTitle || `Part ${chunkIndex + 1}`}):
 ${chunkText}`;
 }
