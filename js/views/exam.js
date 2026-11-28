@@ -1,6 +1,15 @@
 import { t } from "../i18n.js";
 import { renderRichText, typesetMath, escapeHtml } from "../render.js";
 
+function shuffleIndices(len) {
+  const arr = Array.from({ length: len }, (_, i) => i);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 export function renderExamView(container, courseObj, store) {
   const lang = store.progress.lang;
   const cid = courseObj.course.id;
@@ -12,6 +21,7 @@ export function renderExamView(container, courseObj, store) {
   let diffFilter = "all";
   let sessionQs = [];
   let answers = {};
+  let optionPerms = {};
   let startTime = 0;
   let timerInterval = null;
   let lastSummary = null;
@@ -30,8 +40,12 @@ export function renderExamView(container, courseObj, store) {
     });
     if (!sessionQs.length) return;
     answers = {};
+    optionPerms = {};
     for (const q of sessionQs) {
       answers[q.id] = { selected: new Set(), numeric: "", openText: "", checked: false, selfScore: null };
+      if (Array.isArray(q.options)) {
+        optionPerms[q.id] = shuffleIndices(q.options.length);
+      }
     }
     startTime = Date.now();
     lastResultId = null;
@@ -143,7 +157,7 @@ export function renderExamView(container, courseObj, store) {
     container.innerHTML = `
       <div class="lesson-shell">
         ${summaryBanner}
-        ${sessionQs.map((q, idx) => renderExamQuestionCard(q, idx, answers[q.id], mode, revealAll, lang)).join("")}
+        ${sessionQs.map((q, idx) => renderExamQuestionCard(q, idx, answers[q.id], optionPerms[q.id], mode, revealAll, lang)).join("")}
       </div>
     `;
     typesetMath(container);
@@ -168,11 +182,11 @@ export function renderExamView(container, courseObj, store) {
         const q = sessionQs.find((x) => x.id === qid);
         const ans = answers[qid];
         if (ans.checked && mode === "practice") return;
-        const idx = Number(idxStr);
+        const origIdx = Number(idxStr);
         if (q.questionType === "multi") {
-          ans.selected.has(idx) ? ans.selected.delete(idx) : ans.selected.add(idx);
+          ans.selected.has(origIdx) ? ans.selected.delete(origIdx) : ans.selected.add(origIdx);
         } else {
-          ans.selected = new Set([idx]);
+          ans.selected = new Set([origIdx]);
         }
         draw();
       });
@@ -223,10 +237,11 @@ export function renderExamView(container, courseObj, store) {
   draw();
 }
 
-function renderExamQuestionCard(q, idx, ans, mode, revealAll, lang) {
+function renderExamQuestionCard(q, idx, ans, perm, mode, revealAll, lang) {
   const showSol = revealAll || ans.checked;
   const pts = q.points || 1;
   const diffClass = q.difficulty === "hard" ? "badge-red" : q.difficulty === "medium" ? "badge-amber" : "badge-green";
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
   let inputHtml = "";
   if (q.questionType === "numeric") {
@@ -239,22 +254,28 @@ function renderExamQuestionCard(q, idx, ans, mode, revealAll, lang) {
   } else if (q.questionType === "open") {
     inputHtml = `<textarea rows="4" data-ex-open="${q.id}" placeholder="Notizen / Rechenweg..." ${revealAll ? "disabled" : ""}>${escapeHtml(ans.openText)}</textarea>`;
   } else {
-    inputHtml = (q.options || []).map((opt, oi) => {
+    const order = perm || (q.options || []).map((_, i) => i);
+    inputHtml = order.map((origIdx, dispIdx) => {
+      const opt = q.options[origIdx];
       let cls = "option-btn";
-      if (ans.selected.has(oi)) cls += " selected";
+      if (ans.selected.has(origIdx)) cls += " selected";
       if (showSol) {
         const isCorrectOpt = q.questionType === "multi"
-          ? (q.correctIndices || []).includes(oi)
-          : oi === q.correctIndex;
+          ? (q.correctIndices || []).includes(origIdx)
+          : origIdx === q.correctIndex;
         if (isCorrectOpt) cls += " correct";
-        else if (ans.selected.has(oi)) cls += " wrong";
+        else if (ans.selected.has(origIdx)) cls += " wrong";
       }
-      return `<button class="${cls}" data-ex-opt="${q.id}:${oi}" ${showSol ? "disabled" : ""}>${renderRichText(opt)}</button>`;
+      return `
+        <button class="${cls}" data-ex-opt="${q.id}:${origIdx}" ${showSol ? "disabled" : ""}>
+          <span class="opt-letter">${letters[dispIdx] || dispIdx + 1}</span>
+          <span class="opt-text">${renderRichText(opt)}</span>
+        </button>`;
     }).join("");
   }
 
   const rubricHtml = (q.rubric || []).length
-    ? `<ul class="mt-1" style="font-size:0.85rem;">${q.rubric.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ul>`
+    ? `<ul class="rich-list mt-1" style="font-size:0.86rem;">${q.rubric.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ul>`
     : "";
 
   const selfGradeHtml = q.questionType === "open" && showSol
@@ -271,7 +292,7 @@ function renderExamQuestionCard(q, idx, ans, mode, revealAll, lang) {
   let actionHtml = "";
   if (showSol) {
     actionHtml = `
-      <div class="feedback-box mt-2">
+      <div class="feedback-box lesson-body mt-2">
         <strong>Musterlösung${q.questionType === "numeric" ? ` (${q.correctAnswer}${q.unit ? " " + q.unit : ""})` : ""}:</strong>
         <div class="mt-1">${renderRichText(q.modelSolution || "")}</div>
         ${rubricHtml}
@@ -290,7 +311,7 @@ function renderExamQuestionCard(q, idx, ans, mode, revealAll, lang) {
           <span class="badge">${t(lang, "pointsLabel", { pts })}</span>
         </div>
       </div>
-      <div>${renderRichText(q.prompt)}</div>
+      <div class="lesson-body">${renderRichText(q.prompt)}</div>
       <div class="mt-2">${inputHtml}</div>
       ${actionHtml}
     </article>
