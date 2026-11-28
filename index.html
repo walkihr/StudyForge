@@ -7,12 +7,10 @@
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#7c5cff" />
 
-  <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
 
-  <!-- KaTeX (Math Rendering) -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js" integrity="sha384-bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz" crossorigin="anonymous"></script>
@@ -42,27 +40,90 @@
 
   <main id="app-root" class="container"></main>
 
-  <!-- Import / Merge Modal -->
+  <!-- Import / Script Studio Modal -->
   <div class="modal-backdrop hidden" id="import-modal">
-    <div class="modal card">
+    <div class="modal card" style="max-width:740px;">
       <div class="modal-header">
-        <h2 data-i18n="importModalTitle">Import or Merge Course JSON</h2>
+        <h2 data-i18n="importModalTitle">Import or Merge Course</h2>
         <button class="icon-btn" data-close-modal="import-modal">✕</button>
       </div>
-      <p class="muted" data-i18n="importHint"></p>
-      <div class="row-gap">
-        <label class="btn btn-secondary file-label">
-          <span data-i18n="uploadFile">Choose .json File</span>
-          <input type="file" id="import-file-input" accept=".json,application/json" hidden />
-        </label>
-        <button class="btn btn-ghost" id="import-sample-btn" data-i18n="loadDemo">Load Demo Course</button>
+
+      <div class="tabs" style="margin-bottom:14px;">
+        <button class="tab-btn active" id="imp-tab-studio" type="button">✨ Script Studio (PDF / Text → AI)</button>
+        <button class="tab-btn" id="imp-tab-json" type="button">📥 Paste / Merge JSON</button>
       </div>
-      <textarea id="import-textarea" rows="9" data-i18n-placeholder="pasteJsonPlaceholder"></textarea>
-      <div id="import-preview-box" class="preview-box hidden"></div>
-      <div id="import-error-box" class="error-box hidden"></div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" id="preview-merge-btn" data-i18n="previewMerge">Validate & Preview Merge</button>
-        <button class="btn btn-primary hidden" id="apply-import-btn" data-i18n="applyImport">Confirm Import / Merge</button>
+
+      <!-- Panel 1: Script Studio -->
+      <div id="imp-panel-studio">
+        <p class="muted" style="margin-top:0; font-size:0.88rem;">
+          Upload a PDF or text script (or paste notes). StudyForge automatically slices big scripts into chunks and builds the exact AI prompt with matching IDs.
+        </p>
+
+        <div class="row-gap">
+          <label class="btn btn-secondary file-label">
+            <span>📄 Upload PDF / .txt / .md</span>
+            <input type="file" id="studio-file-input" accept=".pdf,.txt,.md,text/plain" hidden />
+          </label>
+          <span class="muted" id="studio-file-status" style="font-size:0.84rem;"></span>
+        </div>
+
+        <div class="field mt-2">
+          <label>Target Course</label>
+          <div class="row-gap">
+            <select id="studio-target-course" style="flex:1;"></select>
+            <input type="text" id="studio-new-title" placeholder="New course title (e.g. Marketing)" style="flex:1;" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>What should the AI generate?</label>
+          <select id="studio-mode">
+            <option value="full">Full Chapter (Learning Path + Cards + Formulas + Klausurfragen)</option>
+            <option value="exam">Klausurfragen Only (Best for extra exam practice)</option>
+            <option value="cards_formulas">Karteikarten + Formelsammlung Only</option>
+            <option value="path">Learning Path Only</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Or paste script text directly:</label>
+          <textarea id="studio-raw-text" rows="5" placeholder="Paste lecture notes / script text here..."></textarea>
+        </div>
+
+        <div id="studio-chunks-box" class="preview-box hidden">
+          <div class="row-between">
+            <strong id="studio-chunk-label">Chunk 1 / 1</strong>
+            <div class="row-gap">
+              <button class="btn btn-sm btn-secondary" id="studio-prev-chunk" type="button">◀ Prev</button>
+              <button class="btn btn-sm btn-secondary" id="studio-next-chunk" type="button">Next ▶</button>
+            </div>
+          </div>
+          <p class="muted mt-1" id="studio-chunk-preview" style="font-size:0.82rem; margin-bottom:10px;"></p>
+          <div class="row-gap">
+            <button class="btn btn-primary" id="studio-copy-prompt-btn" type="button">📋 Copy Prompt + This Chunk</button>
+            <button class="btn btn-secondary" id="studio-goto-paste-btn" type="button">Paste AI Output Here →</button>
+          </div>
+        </div>
+        <div id="studio-error-box" class="error-box hidden"></div>
+      </div>
+
+      <!-- Panel 2: Paste / Merge JSON -->
+      <div id="imp-panel-json" class="hidden">
+        <p class="muted" data-i18n="importHint"></p>
+        <div class="row-gap">
+          <label class="btn btn-secondary file-label">
+            <span data-i18n="uploadFile">Choose .json File</span>
+            <input type="file" id="import-file-input" accept=".json,application/json" hidden />
+          </label>
+          <button class="btn btn-ghost" id="import-sample-btn" data-i18n="loadDemo">Load Demo Course</button>
+        </div>
+        <textarea class="mt-2" id="import-textarea" rows="9" data-i18n-placeholder="pasteJsonPlaceholder"></textarea>
+        <div id="import-preview-box" class="preview-box hidden"></div>
+        <div id="import-error-box" class="error-box hidden"></div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" id="preview-merge-btn" data-i18n="previewMerge">Validate & Preview Merge</button>
+          <button class="btn btn-primary hidden" id="apply-import-btn" data-i18n="applyImport">Confirm Import / Merge</button>
+        </div>
       </div>
     </div>
   </div>
@@ -75,6 +136,7 @@
         <button class="icon-btn" data-close-modal="sync-modal">✕</button>
       </div>
       <div id="sync-status-banner" class="preview-box"></div>
+      <div id="sync-diag-box" class="muted" style="font-size:0.83rem; margin-bottom:12px;"></div>
 
       <div id="sync-auth-form">
         <div class="field">
@@ -92,14 +154,15 @@
       </div>
 
       <div id="sync-connected-actions" class="row-gap hidden">
-        <button class="btn btn-secondary" id="sync-now-btn" data-i18n="syncNow">Force Sync Now</button>
+        <button class="btn btn-primary" id="sync-now-btn" data-i18n="syncNow">Force Sync Now</button>
         <button class="btn btn-danger" id="sync-signout-btn" data-i18n="syncSignOut">Sign Out</button>
       </div>
+      <div id="sync-feedback-box" class="preview-box hidden"></div>
 
       <hr class="divider" />
       <div class="field">
-        <label data-i18n="syncConfigLabel">Firebase Config JSON</label>
-        <textarea id="sync-config-input" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'></textarea>
+        <label data-i18n="syncConfigLabel">Firebase Config JSON (optional if set in js/firebase-config.js)</label>
+        <textarea id="sync-config-input" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'></textarea>
       </div>
       <div id="sync-error-box" class="error-box hidden"></div>
       <div class="modal-footer">
