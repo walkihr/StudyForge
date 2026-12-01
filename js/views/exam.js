@@ -55,9 +55,7 @@ export function renderExamView(container, courseObj, store) {
 
   function gradeQuestion(q, ans) {
     const pts = q.points || 1;
-    if (q.questionType === "open") {
-      return ans.selfScore ?? 0;
-    }
+    if (q.questionType === "open") return ans.selfScore ?? 0;
     if (q.questionType === "numeric") {
       const val = Number(String(ans.numeric).replace(",", "."));
       if (Number.isNaN(val) || ans.numeric.trim() === "") return 0;
@@ -247,12 +245,12 @@ function renderExamQuestionCard(q, idx, ans, perm, mode, revealAll, lang) {
   if (q.questionType === "numeric") {
     inputHtml = `
       <div class="row-gap">
-        <input type="text" data-ex-num="${q.id}" value="${escapeHtml(ans.numeric)}" placeholder="${t(lang, "enterNumber")}" ${showSol ? "disabled" : ""} style="max-width:240px;" />
+        <input type="text" data-ex-num="${q.id}" value="${escapeHtml(ans.numeric)}" placeholder="${t(lang, "enterNumber")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore ${showSol ? "disabled" : ""} style="max-width:240px;" />
         ${q.unit ? `<span class="muted">${escapeHtml(q.unit)}</span>` : ""}
       </div>
     `;
   } else if (q.questionType === "open") {
-    inputHtml = `<textarea rows="4" data-ex-open="${q.id}" placeholder="Notizen / Rechenweg..." ${revealAll ? "disabled" : ""}>${escapeHtml(ans.openText)}</textarea>`;
+    inputHtml = `<textarea rows="4" data-ex-open="${q.id}" placeholder="Notizen / Rechenweg..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore ${revealAll ? "disabled" : ""}>${escapeHtml(ans.openText)}</textarea>`;
   } else {
     const order = perm || (q.options || []).map((_, i) => i);
     inputHtml = order.map((origIdx, dispIdx) => {
