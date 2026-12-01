@@ -7,20 +7,22 @@ export function escapeHtml(str = "") {
 }
 
 /**
- * Renders Markdown (headings, bullet/numbered lists, callouts, bold/italic, code)
- * while shielding $...$ and $$...$$ LaTeX math from underscore/asterisk mangling.
+ * Renders Markdown (headings, multi-level nested lists, tables, callouts,
+ * bold/italic, code) while shielding $...$ and $$...$$ LaTeX math.
  */
 export function renderRichText(raw = "") {
   if (!raw) return "";
   const mathTokens = [];
   let text = String(raw);
 
+  // 1. Shield $$...$$ and $...$ before Markdown parsing
   text = text.replace(/\$\$[\s\S]+?\$\$|\$(?:\\.|[^$\n])+?\$/g, (match) => {
     const idx = mathTokens.length;
     mathTokens.push(match);
     return `@@MATH_${idx}@@`;
   });
 
+  // 2. Shield fenced code blocks
   const codeBlocks = [];
   text = text.replace(/```([\s\S]*?)```/g, (_, code) => {
     const idx = codeBlocks.length;
@@ -36,10 +38,18 @@ export function renderRichText(raw = "") {
     return s;
   };
 
+  const splitTableRow = (line) => {
+    let t = line.trim();
+    if (t.startsWith("|")) t = t.slice(1);
+    if (t.endsWith("|")) t = t.slice(0, -1);
+    return t.split("|").map((c) => c.trim());
+  };
+
+  const isTableSep = (line) => /^\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/.test(line.trim());
+
   const lines = text.split(/\r?\n/);
   const blocks = [];
-  let listType = null;
-  let listItems = [];
+  let listStack = []; // [{ tag: "ul"|"ol", indent: number }]
   let paraLines = [];
 
   const flushPara = () => {
@@ -52,63 +62,115 @@ export function renderRichText(raw = "") {
     paraLines = [];
   };
 
-  const flushList = () => {
-    if (!listType || !listItems.length) return;
-    blocks.push(
-      `<${listType} class="rich-list">${listItems.map((it) => `<li>${formatInline(it)}</li>`).join("")}</${listType}>`
-    );
-    listType = null;
-    listItems = [];
+  const flushLists = () => {
+    while (listStack.length > 0) {
+      const top = listStack.pop();
+      blocks.push(`</li></${top.tag}>`);
+    }
   };
 
-  for (const rawLine of lines) {
+  const pushListItem = (tag, indent, content) => {
+    if (listStack.length === 0) {
+      listStack.push({ tag, indent });
+      blocks.push(`<${tag} class="rich-list"><li>${formatInline(content)}`);
+      return;
+    }
+
+    const top = listStack[listStack.length - 1];
+    if (indent > top.indent) {
+      listStack.push({ tag, indent });
+      blocks.push(`<${tag} class="rich-list nested"><li>${formatInline(content)}`);
+      return;
+    }
+
+    while (listStack.length > 1 && indent < listStack[listStack.length - 1].indent) {
+      const closed = listStack.pop();
+      blocks.push(`</li></${closed.tag}>`);
+    }
+
+    const cur = listStack[listStack.length - 1];
+    if (cur.tag !== tag) {
+      listStack.pop();
+      blocks.push(`</li></${cur.tag}>`);
+      listStack.push({ tag, indent });
+      blocks.push(`<${tag} class="rich-list${listStack.length > 1 ? " nested" : ""}"><li>${formatInline(content)}`);
+    } else {
+      blocks.push(`</li><li>${formatInline(content)}`);
+    }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
     const line = rawLine.trim();
+
     if (!line) {
       flushPara();
-      flushList();
+      flushLists();
       continue;
     }
+
     if (/^@@CODE_\d+@@$/.test(line)) {
       flushPara();
-      flushList();
+      flushLists();
       blocks.push(line);
       continue;
     }
+
+    // Markdown table: header row + separator row
+    if (line.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      flushPara();
+      flushLists();
+      const headers = splitTableRow(line);
+      i += 1; // skip separator
+      const rows = [];
+      while (i + 1 < lines.length && lines[i + 1].trim().includes("|") && !isTableSep(lines[i + 1])) {
+        i += 1;
+        rows.push(splitTableRow(lines[i]));
+      }
+      const thead = `<thead><tr>${headers.map((h) => `<th>${formatInline(h)}</th>`).join("")}</tr></thead>`;
+      const tbody = `<tbody>${rows.map((r) => `<tr>${headers.map((_, ci) => `<td>${formatInline(r[ci] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody>`;
+      blocks.push(`<div class="table-wrap"><table class="rich-table">${thead}${tbody}</table></div>`);
+      continue;
+    }
+
     const hMatch = line.match(/^#{1,4}\s+(.+)$/);
     if (hMatch) {
       flushPara();
-      flushList();
+      flushLists();
       blocks.push(`<h4 class="rich-h">${formatInline(hMatch[1])}</h4>`);
       continue;
     }
+
     const bqMatch = line.match(/^>\s*(.+)$/);
     if (bqMatch) {
       flushPara();
-      flushList();
-      blocks.push(`<blockquote class="rich-callout">${formatInline(bqMatch[1])}</blockquote>`);
+      flushLists();
+      const isAiAdd = /\[(?:KI-Zusatz|AI Addition|AI Note)\]/i.test(bqMatch[1]);
+      blocks.push(`<blockquote class="rich-callout${isAiAdd ? " ai-add" : ""}">${formatInline(bqMatch[1])}</blockquote>`);
       continue;
     }
-    const ulMatch = line.match(/^[-*•]\s+(.+)$/);
+
+    const leading = rawLine.match(/^(\s*)/)[1].replace(/\t/g, "  ").length;
+    const ulMatch = rawLine.match(/^\s*[-*•]\s+(.+)$/);
     if (ulMatch) {
       flushPara();
-      if (listType && listType !== "ul") flushList();
-      listType = "ul";
-      listItems.push(ulMatch[1]);
+      pushListItem("ul", leading, ulMatch[1]);
       continue;
     }
-    const olMatch = line.match(/^\d+[.)]\s+(.+)$/);
+
+    const olMatch = rawLine.match(/^\s*\d+[.)]\s+(.+)$/);
     if (olMatch) {
       flushPara();
-      if (listType && listType !== "ol") flushList();
-      listType = "ol";
-      listItems.push(olMatch[1]);
+      pushListItem("ol", leading, olMatch[1]);
       continue;
     }
-    flushList();
+
+    flushLists();
     paraLines.push(rawLine);
   }
+
   flushPara();
-  flushList();
+  flushLists();
 
   let html = blocks.join("");
   html = html.replace(/@@CODE_(\d+)@@/g, (_, i) => codeBlocks[Number(i)]);
