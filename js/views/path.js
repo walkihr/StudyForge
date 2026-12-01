@@ -57,7 +57,7 @@ export function renderPathView(container, courseObj, store) {
                     <div class="node-circle">${isDone ? "✓" : idx + 1}</div>
                     <div>
                       <strong>${escapeHtml(n.title)}</strong>
-                      <div class="muted" style="font-size:0.8rem;">~${n.estimatedMinutes || 5} min · +${n.xp || 50} XP</div>
+                      <div class="muted" style="font-size:0.8rem;">~${n.estimatedMinutes || 5} min · ${(n.steps || []).length} steps · +${n.xp || 50} XP</div>
                     </div>
                   </div>
                   <span class="btn btn-sm ${isDone ? "btn-secondary" : "btn-primary"}">
@@ -85,27 +85,32 @@ export function renderPathView(container, courseObj, store) {
 
 function renderLessonPlayer(container, courseObj, node, store, lang) {
   const steps = node.steps || [];
-  // Shuffle options once per check step when entering the lesson
-  const stepStates = steps.map((s) => ({
-    revealed: false,
-    checkSubmitted: false,
-    selectedIndices: new Set(),
-    numericVal: "",
-    perm: s.type === "check" && Array.isArray(s.options) ? shuffleIndices(s.options.length) : []
-  }));
 
-  let stepIdx = 0;
+  const createQueueEntry = (stepIndex, isRetry = false) => {
+    const s = steps[stepIndex];
+    return {
+      stepIndex,
+      isRetry,
+      revealed: false,
+      checkSubmitted: false,
+      selectedIndices: new Set(),
+      numericVal: "",
+      perm: s?.type === "check" && Array.isArray(s.options) ? shuffleIndices(s.options.length) : []
+    };
+  };
+
+  const queue = steps.map((_, idx) => createQueueEntry(idx, false));
+  let qIdx = 0;
 
   function draw() {
-    const step = steps[stepIdx];
-    const st = stepStates[stepIdx];
-    if (!step) {
+    const entry = queue[qIdx];
+    if (!entry) {
       store.ui.activeNodeId = null;
       renderPathView(container, courseObj, store);
       return;
     }
 
-    const pct = Math.round(((stepIdx + 1) / Math.max(1, steps.length)) * 100);
+    const step = steps[entry.stepIndex];
     let cardKindClass = "kind-concept";
     let bodyHtml = "";
 
@@ -122,33 +127,39 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
         <span class="badge badge-amber">💡 Think First</span>
         <h2 class="lesson-title">${escapeHtml(step.title || "")}</h2>
         <div class="lesson-body">${renderRichText(step.body)}</div>
-        ${!st.revealed
+        ${!entry.revealed
           ? `<button class="reveal-trigger mt-3" id="reveal-btn">✨ ${escapeHtml(step.revealLabel || t(lang, "revealDefault"))}</button>`
           : `<div class="feedback-box ok lesson-body mt-3">${renderRichText(step.revealBody)}</div>`
         }
       `;
     } else if (step.type === "check") {
       cardKindClass = "kind-check";
-      bodyHtml = renderCheckStep(step, st, lang);
+      bodyHtml = renderCheckStep(step, entry, lang);
     }
 
-    const isLast = stepIdx === steps.length - 1;
-    const canAdvance = step.type !== "check" || st.checkSubmitted;
+    const isLast = qIdx === queue.length - 1;
+    const canAdvance = step.type !== "check" || entry.checkSubmitted;
+
+    const segmentsHtml = queue.map((item, idx) => {
+      let cls = "step-seg";
+      if (idx < qIdx) cls += " done";
+      else if (idx === qIdx) cls += " current";
+      else if (item.isRetry) cls += " retry";
+      return `<div class="${cls}"></div>`;
+    }).join("");
 
     container.innerHTML = `
       <div class="lesson-shell">
         <div class="row-between" style="margin-bottom:10px;">
           <button class="btn btn-ghost btn-sm" id="exit-lesson-btn">← ${t(lang, "tabPath")}</button>
-          <span class="muted" style="font-size:0.85rem;">${escapeHtml(node.title)} · ${t(lang, "stepOf", { a: stepIdx + 1, b: steps.length })}</span>
+          <span class="muted" style="font-size:0.85rem;">${escapeHtml(node.title)} · ${t(lang, "stepOf", { a: qIdx + 1, b: queue.length })}</span>
         </div>
-        <div class="progress-track" style="margin-bottom:18px;">
-          <div class="progress-fill" style="width:${pct}%"></div>
-        </div>
+        <div class="step-segments">${segmentsHtml}</div>
         <div class="card lesson-card ${cardKindClass}">
           ${bodyHtml}
           <div class="row-between mt-3">
             <div class="row-gap">
-              ${stepIdx > 0 ? `<button class="btn btn-secondary btn-sm" id="lesson-prev-btn">← Back</button>` : ""}
+              ${qIdx > 0 ? `<button class="btn btn-secondary btn-sm" id="lesson-prev-btn">← Back</button>` : ""}
               <span class="badge badge-green">${t(lang, "noLivesBadge")}</span>
             </div>
             ${canAdvance
@@ -167,22 +178,22 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
     });
 
     container.querySelector("#lesson-prev-btn")?.addEventListener("click", () => {
-      if (stepIdx > 0) { stepIdx -= 1; draw(); }
+      if (qIdx > 0) { qIdx -= 1; draw(); }
     });
 
     container.querySelector("#reveal-btn")?.addEventListener("click", () => {
-      st.revealed = true;
+      entry.revealed = true;
       draw();
     });
 
     container.querySelectorAll("[data-opt-idx]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (st.checkSubmitted) return;
+        if (entry.checkSubmitted) return;
         const origIdx = Number(btn.dataset.optIdx);
         if (step.questionType === "multi") {
-          st.selectedIndices.has(origIdx) ? st.selectedIndices.delete(origIdx) : st.selectedIndices.add(origIdx);
+          entry.selectedIndices.has(origIdx) ? entry.selectedIndices.delete(origIdx) : entry.selectedIndices.add(origIdx);
         } else {
-          st.selectedIndices = new Set([origIdx]);
+          entry.selectedIndices = new Set([origIdx]);
         }
         draw();
       });
@@ -190,17 +201,21 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
 
     const numInp = container.querySelector("#step-numeric-input");
     if (numInp) {
-      numInp.addEventListener("input", (e) => { st.numericVal = e.target.value; });
+      numInp.addEventListener("input", (e) => { entry.numericVal = e.target.value; });
       numInp.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !st.checkSubmitted) {
+        if (e.key === "Enter" && !entry.checkSubmitted) {
           container.querySelector("#lesson-check-btn")?.click();
         }
       });
     }
 
     container.querySelector("#lesson-check-btn")?.addEventListener("click", () => {
-      st.checkSubmitted = true;
-      const isOk = evaluateCheck(step, st.selectedIndices, st.numericVal);
+      entry.checkSubmitted = true;
+      const isOk = evaluateCheck(step, entry.selectedIndices, entry.numericVal);
+      if (!isOk) {
+        // Re-queue missed quiz at the end with fresh shuffled options
+        queue.push(createQueueEntry(entry.stepIndex, true));
+      }
       store.recordQuestionOutcome(courseObj.course.id, node.topicId, isOk);
       draw();
     });
@@ -211,7 +226,7 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
         store.ui.activeNodeId = null;
         renderPathView(container, courseObj, store);
       } else {
-        stepIdx += 1;
+        qIdx += 1;
         draw();
       }
     });
@@ -234,13 +249,13 @@ function evaluateCheck(step, selectedIndices, numericVal) {
   return selectedIndices.has(step.correctIndex);
 }
 
-function renderCheckStep(step, st, lang) {
-  const { selectedIndices, numericVal, checkSubmitted: submitted, perm } = st;
+function renderCheckStep(step, entry, lang) {
+  const { selectedIndices, numericVal, checkSubmitted: submitted, perm, isRetry } = entry;
   const isOk = submitted && evaluateCheck(step, selectedIndices, numericVal);
   let inputHtml = "";
 
   if (step.questionType === "numeric") {
-    inputHtml = `<input type="text" id="step-numeric-input" value="${escapeHtml(numericVal)}" placeholder="${t(lang, "enterNumber")}" ${submitted ? "disabled" : ""} />`;
+    inputHtml = `<input type="text" id="step-numeric-input" value="${escapeHtml(numericVal)}" placeholder="${t(lang, "enterNumber")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore ${submitted ? "disabled" : ""} />`;
   } else {
     const hint = step.questionType === "multi" ? `<p class="muted" style="font-size:0.84rem;">${t(lang, "selectAllApply")}</p>` : "";
     const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -268,16 +283,21 @@ function renderCheckStep(step, st, lang) {
     ? `<div class="mt-1"><strong>Expected:</strong> <code>${step.correctAnswer}</code></div>`
     : "";
 
+  const retryHint = submitted && !isOk
+    ? `<div class="mt-1"><span class="badge badge-amber">🔁 Queued at end to retry</span></div>`
+    : "";
+
   const feedback = submitted
     ? `<div class="feedback-box ${isOk ? "ok" : "bad"} lesson-body">
         <strong>${isOk ? t(lang, "correctMsg") : t(lang, "incorrectMsg")}</strong>
+        ${retryHint}
         ${expectedNumericNote}
         <div class="mt-1">${renderRichText(step.explanation || "")}</div>
       </div>`
     : "";
 
   return `
-    <span class="badge">🎯 Quick Check</span>
+    <span class="badge ${isRetry ? "badge-amber" : ""}">${isRetry ? "🔁 Retry Missed Question" : "🎯 Quick Check"}</span>
     <div class="lesson-body mt-2">${renderRichText(step.prompt)}</div>
     <div class="mt-2">${inputHtml}</div>
     ${feedback}
