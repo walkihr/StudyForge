@@ -29,7 +29,7 @@ export function renderFormulasView(container, courseObj, store) {
     container.innerHTML = `
       <div class="card" style="margin-bottom:18px;">
         <div class="row-gap">
-          <input type="text" id="fm-search" style="flex:1; min-width:220px;" value="${escapeHtml(query)}" placeholder="${t(lang, "formulasSearch")}" />
+          <input type="text" id="fm-search" style="flex:1; min-width:220px;" value="${escapeHtml(query)}" placeholder="${t(lang, "formulasSearch")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore />
           <select id="fm-topic" style="width:auto;">
             <option value="all">${t(lang, "allTopics")}</option>
             ${topicOptions}
@@ -46,10 +46,10 @@ export function renderFormulasView(container, courseObj, store) {
             </div>
             <div class="formula-display">$$${f.latex}$$</div>
             ${(f.variables || []).length ? `
-              <ul style="margin:8px 0; padding-left:18px; font-size:0.86rem;">
+              <ul class="rich-list" style="margin:8px 0; font-size:0.86rem;">
                 ${f.variables.map((v) => `<li><code>$${v.symbol}$</code>: ${renderRichText(v.meaning).replace(/^<p>|<\/p>$/g, "")}</li>`).join("")}
               </ul>` : ""}
-            ${f.notes ? `<div class="muted" style="font-size:0.86rem;">${renderRichText(f.notes)}</div>` : ""}
+            ${f.notes ? `<div class="muted lesson-body" style="font-size:0.86rem;">${renderRichText(f.notes)}</div>` : ""}
             <div class="row-gap mt-1">
               ${(f.tags || []).map((tg) => `<span class="badge">#${escapeHtml(tg)}</span>`).join("")}
             </div>
