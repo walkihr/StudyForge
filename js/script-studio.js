@@ -107,9 +107,12 @@ function detectChapterHeading(rawLine, splitMode) {
     return md[2].trim();
   }
 
+  // Ignore LaTeX book running page headers like "1.3 Mengenoperationen 29" or "2.2 Binäre Relationen 73"
+  if (/\s+\d{1,3}$/.test(line)) return null;
+
   const numMatch = splitMode === "top"
     ? line.match(/^(\d{1,2})\.?\s+([A-ZÄÖÜ][^\n]{2,100})$/)
-    : line.match(/^(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+([A-ZÄÖÜ][^\n]{2,100})$/);
+    : line.match(/^(\d{1,2}\.\d{1,2})\.?\s+([A-ZÄÖÜ][^\n]{2,100})$/);
 
   if (numMatch) {
     const firstNum = Number(numMatch[1].split(".")[0]);
@@ -385,31 +388,31 @@ export function buildChunkPrompt({
   const depthDirectives = {
     deep: [
       "PEDAGOGY & DEPTH REQUIREMENTS (Kinnu Cards + Duolingo Path + Anki Flashcards):",
-      "- NO-SUBTRACTION RULE: You may NEVER subtract, omit, or skip facts, definitions, legal paragraphs (§), nuances, or examples present in the source text. If you add extra intuition, context, or bridging examples NOT in the source text, you MUST mark them explicitly with '> **[KI-Zusatz]:** ...' (or '> **[AI Note]:** ...').",
-      "- LEARNING PATH (SMALL CARDS, LONGER PATH, SPRINKLED QUIZZES): Create 2-5 focused nodes; each node MUST have 6-12 small, punchy steps (Kinnu style: max 2 short sentences or nested '- ' / '  - ' bullet lists or a Markdown comparison table per card).",
-      "- STRICT CLUSTERING & PAIRING: Teach ONE concept or ONE formula per card and pair it with its worked example right on that card (or the very next card)—NEVER put all formulas on one card and all examples on another! NEVER ask a 'check' question about material that has not been taught in an earlier step of the same or previous node.",
-      "- SPRINKLE QUIZZES THROUGHOUT: Alternate 1-2 teaching steps ('concept' / 'interactive_reveal') with a 'check' quiz step throughout the entire node (at least 3-4 'check' steps per node), NOT bunched only at the end.",
-      "- FORMULA VARIABLE RULE: EVERY time a formula is shown in a Learning Path step OR on a Karteikarte, briefly define EVERY variable right below it (e.g. '- $w_j$: absolute Wichtigkeit').",
-      "- FLASHCARDS (Anki style): 12-25 atomic active-recall cards covering every definition, distinction, legal rule, and formula (with variables defined).",
-      "- FORMULAS: Extract EVERY formula/ratio with variable definitions and exam pitfalls in 'notes'.",
-      "- EXAM QUESTIONS: 6-12 realistic Klausurfragen (mcq, multi, numeric with worked steps, open transfer with modelSolution & rubric)."
+      "- NO-SUBTRACTION RULE: Never omit or skip definitions, theorems, proofs' key ideas, nuances, or examples from the excerpt. If you add extra intuition or worked examples not in the text, mark them explicitly with '> **[KI-Zusatz]:** ...'.",
+      "- LEARNING PATH: Create 1-3 focused nodes; each node MUST have 6-10 small, punchy steps (max 2 short sentences or nested '- ' / '  - ' bullets or a Markdown table per card).",
+      "- STRICT CLUSTERING & PAIRING: Teach ONE concept or ONE formula per card and pair it with its worked example right on that card (or the very next card)—never dump all formulas on one card and examples later! Never quiz on material not yet taught.",
+      "- SPRINKLE QUIZZES THROUGHOUT: Alternate 1-2 teaching steps with a 'check' quiz step throughout the node (3-4 checks per node).",
+      "- FORMULA VARIABLE RULE: Whenever a formula appears in Learning Path OR Karteikarten, briefly define EVERY variable right below it.",
+      "- FLASHCARDS (Anki): 10-16 atomic cards covering every definition, distinction, and formula (with variables defined).",
+      "- FORMULAS: Extract key formulas/rules with variable definitions and exam pitfalls in 'notes'.",
+      "- EXAM QUESTIONS: 5-8 realistic Klausurfragen (mcq, multi, numeric, open with modelSolution & rubric)."
     ].join("\n"),
     balanced: [
       "DEPTH REQUIREMENT (BALANCED):",
-      "- Never omit core facts from the text; mark any AI additions with '> **[KI-Zusatz]:** ...'.",
-      "- Learning Path: 2-3 nodes (5-8 small scannable steps each), pair each formula with its example and define all variables, sprinkle 'check' steps throughout. Flashcards: 8-14 atomic cards. Exam Questions: 4-6 varied Klausurfragen."
+      "- Never omit core facts; mark any AI additions with '> **[KI-Zusatz]:** ...'.",
+      "- Learning Path: 1-2 nodes (5-7 small scannable steps each), pair each formula with its example and define all variables, sprinkle 'check' steps. Flashcards: 6-10 cards. Exam Questions: 4-5 Klausurfragen."
     ].join("\n"),
     compact: [
       "DEPTH REQUIREMENT (COMPACT):",
-      "- High-yield definitions, paired formula+example with variables defined, 5-8 flashcards, 1-2 nodes with sprinkled checks, and 3-4 practice questions. Mark any AI additions with '> **[KI-Zusatz]:** ...'."
+      "- High-yield definitions, paired formula+example with variables defined, 4-6 flashcards, 1 node with sprinkled checks, and 2-3 practice questions."
     ].join("\n")
   }[depth] || "";
 
   const modeRules = {
     full: "Generate topics, learningPath, flashcards, formulas, and examQuestions for this chapter.",
-    exam: "Generate ONLY examQuestions (8-14 deep Klausurfragen covering mcq, multi, numeric, open). Set learningPath: [], flashcards: [], formulas: []. Reuse existing topicIds or add a topics entry if needed.",
+    exam: "Generate ONLY examQuestions (6-10 deep Klausurfragen covering mcq, multi, numeric, open). Set learningPath: [], flashcards: [], formulas: []. Reuse existing topicIds or add a topics entry if needed.",
     cards_formulas: "Generate ONLY flashcards and formulas (plus topics if new) with all formula variables defined. Set learningPath: [] and examQuestions: [].",
-    path: "Generate ONLY topics and learningPath nodes (6-12 small Kinnu-style steps per node, formula+example paired, variables defined, quizzes sprinkled throughout). Set flashcards: [], formulas: [], examQuestions: []."
+    path: "Generate ONLY topics and learningPath nodes (6-10 small Kinnu-style steps per node, formula+example paired, variables defined, quizzes sprinkled throughout). Set flashcards: [], formulas: [], examQuestions: []."
   }[mode] || "Generate all sections.";
 
   return `You are a thorough university-level educational content compiler. Convert the chapter excerpt below ("${chunkTitle || `Part ${chunkIndex + 1}`}", chunk ${chunkIndex + 1} of ${totalChunks}) into a single valid JSON object matching StudyForge Schema v1.0.
@@ -420,12 +423,13 @@ STRICT OUTPUT RULES:
 1. ALWAYS wrap the entire output inside a single \`\`\`json ... \`\`\` code block with NO commentary before or after.
 2. Escape every LaTeX backslash inside JSON strings (e.g. "\\\\frac{a}{b}", "\\\\beta", "\\\\sum"). Never leave raw line breaks inside string values (use \\n).
 3. Use $...$ for inline math and $$...$$ for block math. Use Markdown tables ('| A | B |') and multi-level bullets ('- item\\n  - subitem') where helpful.
-4. For numeric questions, verify your math carefully so correctAnswer matches modelSolution.
-5. Keep course.id EXACTLY: "${courseId}".
-6. Prefix ALL new IDs with "${chunkPrefix}" so nothing collides on merge (e.g. "${chunkPrefix}-t1", "lp-${chunkPrefix}-01", "fc-${chunkPrefix}-01", "fm-${chunkPrefix}-01", "ex-${chunkPrefix}-01"). Start topic order at ${orderStart}.
-7. ${modeRules}
-8. Match the language of the source script.
-9. Vary correctIndex across 0, 1, 2, 3 (do not always place the right answer at index 0).
+4. LATEX PDF CLEANUP: If the excerpt has PDF extraction artifacts (e.g. '6∈' means '\\notin', missing overlines in complements mean '\\overline{M}', split lines like 'x\\n2' mean 'x^2', stacked numbers mean fractions/binomials), reconstruct clean valid LaTeX mathematically.
+5. For numeric questions, verify your math carefully so correctAnswer matches modelSolution.
+6. Keep course.id EXACTLY: "${courseId}".
+7. Prefix ALL new IDs with "${chunkPrefix}" so nothing collides on merge (e.g. "${chunkPrefix}-t1", "lp-${chunkPrefix}-01", "fc-${chunkPrefix}-01", "fm-${chunkPrefix}-01", "ex-${chunkPrefix}-01"). Start topic order at ${orderStart}.
+8. ${modeRules}
+9. Match the language of the source script.
+10. Vary correctIndex across 0, 1, 2, 3 (do not always place the right answer at index 0).
 
 EXISTING TOPICS IN THIS COURSE:
 ${existingTopicsText}
