@@ -31,6 +31,26 @@ function defaultProgress() {
   };
 }
 
+function deepEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!deepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, k) || !deepEqual(a[k], b[k])) return false;
+  }
+  return true;
+}
+
 function mergeProgress(localRaw, remoteRaw) {
   const local = { ...defaultProgress(), ...(localRaw || {}) };
   const remote = { ...defaultProgress(), ...(remoteRaw || {}) };
@@ -163,8 +183,8 @@ class Store {
     return () => this.listeners.delete(fn);
   }
 
-  emit() {
-    for (const fn of this.listeners) fn(this);
+  emit(reason = "user") {
+    for (const fn of this.listeners) fn(this, reason);
   }
 
   applyRemoteCourses(remoteCourses) {
@@ -191,7 +211,7 @@ class Store {
 
     if (changed) {
       this.saveLocal();
-      this.emit();
+      this.emit("cloud");
     }
   }
 
@@ -201,15 +221,14 @@ class Store {
         this.initialCourseSyncDone = false;
         this.initialProgressSyncDone = false;
         onAuthUiUpdate?.(user);
-        this.emit();
+        this.emit("cloud");
       },
       onSyncError: () => {
         onAuthUiUpdate?.();
       },
       onRemoteProgress: (remote) => {
-        const beforeJson = JSON.stringify(this.progress);
         const merged = mergeProgress(this.progress, remote);
-        const changed = JSON.stringify(merged) !== beforeJson;
+        const changed = !deepEqual(merged, this.progress);
 
         if (changed) {
           this.progress = merged;
@@ -219,13 +238,13 @@ class Store {
             }
           }
           this.saveLocal();
-          this.emit();
+          this.emit("cloud");
         }
 
         if (!this.initialProgressSyncDone) {
           this.initialProgressSyncDone = true;
-          const remoteJson = JSON.stringify({ ...defaultProgress(), ...remote });
-          if (JSON.stringify(merged) !== remoteJson) {
+          const normalizedRemote = { ...defaultProgress(), ...remote };
+          if (!deepEqual(merged, normalizedRemote)) {
             pushProgressCloud(this.progress).catch(console.warn);
           }
         }
@@ -266,14 +285,14 @@ class Store {
     }
     await pushProgressCloud(this.progress);
 
-    this.emit();
+    this.emit("user");
     return { localCount: Object.keys(this.courses).length };
   }
 
   touchProgress(scheduleCloud = true, emitRender = true, immediateCloud = false) {
     this.progress.updatedAt = Date.now();
     this.saveLocal();
-    if (emitRender) this.emit();
+    if (emitRender) this.emit("user");
     if (scheduleCloud) {
       clearTimeout(this.syncTimer);
       if (immediateCloud) {
@@ -325,7 +344,7 @@ class Store {
     this.courses[id] = courseObj;
     this.saveLocal();
     pushCourseCloud(courseObj).catch(console.warn);
-    this.emit();
+    this.emit("user");
   }
 
   removeTopicFromCourse(courseId, topicId) {
