@@ -1,6 +1,7 @@
 import { store } from "./store.js";
 import { t } from "./i18n.js";
 import { parseAndValidateCourseJson, mergeCourseChunk } from "./merger.js";
+import { escapeHtml } from "./render.js";
 import {
   extractTextFromFile,
   sliceScriptSmart,
@@ -81,9 +82,12 @@ function renderApp() {
         <div class="row-between">
           <div class="row-gap">
             <button class="btn btn-secondary btn-sm" id="back-hub-btn">${t(lang, "backToHub")}</button>
-            <h2 style="margin:0;">${courseObj.course.icon || "📘"} ${courseObj.course.title}</h2>
+            <h2 style="margin:0;">${courseObj.course.icon || "📘"} ${escapeHtml(courseObj.course.title)}</h2>
           </div>
-          <span class="badge badge-green">${t(lang, "noLivesBadge")}</span>
+          <div class="row-gap">
+            <button class="btn btn-secondary btn-sm" id="manage-chapters-btn">⚙️ Manage Chapters</button>
+            <span class="badge badge-green">${t(lang, "noLivesBadge")}</span>
+          </div>
         </div>
         <div class="tabs">
           <button class="tab-btn ${tab === "path" ? "active" : ""}" data-tab="path">🛤️ ${t(lang, "tabPath")}</button>
@@ -99,6 +103,9 @@ function renderApp() {
       store.ui.view = "landing";
       store.ui.activeNodeId = null;
       renderApp();
+    });
+    root.querySelector("#manage-chapters-btn").addEventListener("click", () => {
+      openManageChaptersModal(courseObj.course.id);
     });
     root.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -136,6 +143,76 @@ function renderApp() {
   });
 }
 
+function openManageChaptersModal(courseId) {
+  const c = store.courses[courseId];
+  if (!c) return;
+  document.getElementById("manage-chapters-title").textContent = `⚙️ Chapters in "${c.course.title}"`;
+  const body = document.getElementById("manage-chapters-body");
+  const otherCourses = Object.values(store.courses).filter((x) => x.course.id !== courseId);
+  const topics = [...(c.topics || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+
+  if (!topics.length) {
+    body.innerHTML = `<p class="muted">No chapters in this course yet.</p>`;
+  } else {
+    body.innerHTML = topics.map((tp) => {
+      const nCount = (c.learningPath || []).filter((x) => x.topicId === tp.id).length;
+      const cCount = (c.flashcards || []).filter((x) => x.topicId === tp.id).length;
+      const fCount = (c.formulas || []).filter((x) => x.topicId === tp.id).length;
+      const eCount = (c.examQuestions || []).filter((x) => x.topicId === tp.id).length;
+
+      const moveHtml = otherCourses.length
+        ? `<div class="row-gap" style="flex-wrap:nowrap;">
+             <select class="btn-sm" data-move-select="${escapeHtml(tp.id)}" style="width:auto; max-width:190px; padding:6px 8px;">
+               ${otherCourses.map((oc) => `<option value="${escapeHtml(oc.course.id)}">${escapeHtml(oc.course.title)}</option>`).join("")}
+             </select>
+             <button class="btn btn-secondary btn-sm" data-move-btn="${escapeHtml(tp.id)}" type="button">Move →</button>
+           </div>`
+        : "";
+
+      return `
+        <div class="preview-box" style="margin:8px 0;">
+          <div class="row-between">
+            <div>
+              <strong>${escapeHtml(tp.title)}</strong>
+              <div class="muted" style="font-size:0.8rem;">
+                ${nCount} path nodes · ${cCount} cards · ${fCount} formulas · ${eCount} exam Qs
+              </div>
+            </div>
+            <div class="row-gap">
+              ${moveHtml}
+              <button class="btn btn-danger btn-sm" data-del-topic="${escapeHtml(tp.id)}" type="button">🗑 Remove</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    body.querySelectorAll("[data-del-topic]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tid = btn.dataset.delTopic;
+        if (confirm("Remove this chapter and all its nodes, flashcards, formulas & exam questions?")) {
+          store.removeTopicFromCourse(courseId, tid);
+          openManageChaptersModal(courseId);
+        }
+      });
+    });
+
+    body.querySelectorAll("[data-move-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tid = btn.dataset.moveBtn;
+        const sel = body.querySelector(`[data-move-select="${CSS.escape(tid)}"]`);
+        const targetId = sel?.value;
+        if (targetId) {
+          store.moveTopicToCourse(courseId, tid, targetId);
+          openManageChaptersModal(courseId);
+        }
+      });
+    });
+  }
+
+  openModal("manage-chapters-modal");
+}
+
 async function loadDemoCourse() {
   const res = await fetch("./sample-course.json");
   const json = await res.json();
@@ -155,6 +232,12 @@ function openModal(id) {
 
 function closeModal(id) {
   document.getElementById(id)?.classList.add("hidden");
+  if (id === "sync-modal") {
+    const emailEl = document.getElementById("sync-email");
+    const pwEl = document.getElementById("sync-password");
+    if (emailEl) emailEl.disabled = true;
+    if (pwEl) pwEl.disabled = true;
+  }
 }
 
 function refreshStudioCourses(selectCourseId = null) {
@@ -325,7 +408,6 @@ async function runDirectAiGeneration(indicesToRun) {
         `✅ Merged "${cur.title}" (+${s.learningPath.added} nodes, +${s.flashcards.added} cards, +${s.formulas.added} formulas, +${s.examQuestions.added} Qs)`
       );
 
-      // Gentle pause between batch chapters to respect free-tier RPM
       if (indicesToRun.length > 1 && idx !== indicesToRun[indicesToRun.length - 1]) {
         await new Promise((r) => setTimeout(r, 2500));
       }
@@ -353,6 +435,9 @@ function refreshSyncModal() {
   const authForm = document.getElementById("sync-auth-form");
   const connected = document.getElementById("sync-connected-actions");
   const cfgInput = document.getElementById("sync-config-input");
+  const emailEl = document.getElementById("sync-email");
+  const pwEl = document.getElementById("sync-password");
+  const modalVisible = !document.getElementById("sync-modal")?.classList.contains("hidden");
 
   const existingCfg = getSavedFirebaseConfig();
   if (existingCfg && cfgInput && !cfgInput.value) cfgInput.value = JSON.stringify(existingCfg, null, 2);
@@ -360,6 +445,9 @@ function refreshSyncModal() {
   const localCount = Object.keys(store.courses).length;
   const cloudCount = diag.cloudCourseIds.length;
   const lastTime = diag.lastSyncAt ? new Date(diag.lastSyncAt).toLocaleTimeString() : "—";
+
+  if (emailEl) emailEl.disabled = !modalVisible || !!user;
+  if (pwEl) pwEl.disabled = !modalVisible || !!user;
 
   if (user) {
     banner.textContent = t(lang, "syncConnected", { email: user.email });
@@ -417,6 +505,10 @@ function wireEvents() {
 
   document.getElementById("studio-target-course")?.addEventListener("change", (e) => {
     document.getElementById("studio-new-title")?.classList.toggle("hidden", e.target.value !== "__new__");
+  });
+
+  document.getElementById("ai-key-toggle-btn")?.addEventListener("click", () => {
+    document.getElementById("ai-api-key")?.classList.toggle("masked-input");
   });
 
   document.getElementById("studio-file-input")?.addEventListener("change", async (e) => {
