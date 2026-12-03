@@ -9,6 +9,13 @@ import {
   buildChunkPrompt
 } from "./script-studio.js";
 import {
+  AI_PRESETS,
+  getSavedAiConfig,
+  saveAiConfig,
+  listGeminiModels,
+  generateCourseJsonWithRetry
+} from "./ai-client.js";
+import {
   getSyncStatus,
   getSavedFirebaseConfig,
   saveFirebaseConfig,
@@ -30,6 +37,7 @@ let pendingMerge = null;
 let studioChunks = [];
 let studioChunkIdx = 0;
 let studioCopiedSet = new Set();
+let aiAbortController = null;
 
 function applyStaticI18n() {
   const lang = store.progress.lang;
@@ -139,21 +147,54 @@ async function loadDemoCourse() {
 function openModal(id) {
   document.getElementById(id)?.classList.remove("hidden");
   if (id === "sync-modal") refreshSyncModal();
-  if (id === "import-modal") refreshStudioCourses();
+  if (id === "import-modal") {
+    refreshStudioCourses();
+    loadAiSettingsIntoForm();
+  }
 }
 
 function closeModal(id) {
   document.getElementById(id)?.classList.add("hidden");
 }
 
-function refreshStudioCourses() {
+function refreshStudioCourses(selectCourseId = null) {
   const sel = document.getElementById("studio-target-course");
   const titleInp = document.getElementById("studio-new-title");
   if (!sel || !titleInp) return;
+  const prev = selectCourseId || sel.value || "__new__";
   const courses = Object.values(store.courses);
   sel.innerHTML = `<option value="__new__">+ New Course</option>` +
     courses.map((c) => `<option value="${c.course.id}">Merge into: ${c.course.title}</option>`).join("");
+  if (prev !== "__new__" && store.courses[prev]) sel.value = prev;
   titleInp.classList.toggle("hidden", sel.value !== "__new__");
+}
+
+function loadAiSettingsIntoForm() {
+  const cfg = getSavedAiConfig();
+  const provEl = document.getElementById("ai-provider");
+  const keyEl = document.getElementById("ai-api-key");
+  const modEl = document.getElementById("ai-model");
+  const urlEl = document.getElementById("ai-base-url");
+  const urlWrap = document.getElementById("ai-baseurl-wrap");
+  const detectBtn = document.getElementById("ai-detect-models-btn");
+  if (!provEl) return;
+
+  provEl.value = cfg.provider || "gemini";
+  if (keyEl) keyEl.value = cfg.apiKey || "";
+  if (modEl) modEl.value = cfg.model || AI_PRESETS[provEl.value]?.defaultModel || "";
+  if (urlEl) urlEl.value = cfg.baseUrl || AI_PRESETS[provEl.value]?.baseUrl || "";
+  if (urlWrap) urlWrap.classList.toggle("hidden", provEl.value === "gemini");
+  if (detectBtn) detectBtn.classList.toggle("hidden", provEl.value !== "gemini");
+}
+
+function readAndSaveAiSettings() {
+  const provider = document.getElementById("ai-provider")?.value || "gemini";
+  const apiKey = document.getElementById("ai-api-key")?.value.trim() || "";
+  const model = document.getElementById("ai-model")?.value.trim() || AI_PRESETS[provider]?.defaultModel;
+  const baseUrl = document.getElementById("ai-base-url")?.value.trim() || AI_PRESETS[provider]?.baseUrl;
+  const cfg = { provider, apiKey, model, baseUrl };
+  saveAiConfig(cfg);
+  return cfg;
 }
 
 function renderStudioChunkUi() {
@@ -201,6 +242,107 @@ function rebuildStudioChunks() {
   studioChunkIdx = 0;
   studioCopiedSet = new Set();
   renderStudioChunkUi();
+}
+
+async function runDirectAiGeneration(indicesToRun) {
+  const errBox = document.getElementById("studio-error-box");
+  const logBox = document.getElementById("studio-ai-log");
+  const oneBtn = document.getElementById("studio-ai-one-btn");
+  const allBtn = document.getElementById("studio-ai-all-btn");
+  const stopBtn = document.getElementById("studio-ai-stop-btn");
+  errBox?.classList.add("hidden");
+
+  const cfg = readAndSaveAiSettings();
+  if (cfg.provider !== "ollama" && !cfg.apiKey) {
+    document.getElementById("studio-ai-details")?.setAttribute("open", "true");
+    if (errBox) {
+      errBox.textContent = "Please enter your AI API key in 'Auto-Generate API Settings' above.";
+      errBox.classList.remove("hidden");
+    }
+    return;
+  }
+
+  aiAbortController = new AbortController();
+  if (oneBtn) oneBtn.disabled = true;
+  if (allBtn) allBtn.disabled = true;
+  stopBtn?.classList.remove("hidden");
+  if (logBox) {
+    logBox.classList.remove("hidden");
+    logBox.innerHTML = "";
+  }
+
+  const appendLog = (msg) => {
+    if (!logBox) return;
+    const div = document.createElement("div");
+    div.textContent = msg;
+    logBox.appendChild(div);
+    logBox.scrollTop = logBox.scrollHeight;
+  };
+
+  let targetVal = document.getElementById("studio-target-course")?.value || "__new__";
+  let targetCourseId = targetVal === "__new__" ? null : targetVal;
+  const newTitle = document.getElementById("studio-new-title")?.value.trim() || "Mein Kurs";
+  const mode = document.getElementById("studio-mode")?.value || "full";
+  const depth = document.getElementById("studio-depth")?.value || "deep";
+
+  try {
+    for (const idx of indicesToRun) {
+      if (aiAbortController.signal.aborted) break;
+      studioChunkIdx = idx;
+      renderStudioChunkUi();
+
+      const cur = studioChunks[idx];
+      appendLog(`⏳ Generating ${idx + 1}/${studioChunks.length}: ${cur.title}...`);
+
+      const existingCourse = targetCourseId ? store.courses[targetCourseId] : null;
+      const prompt = buildChunkPrompt({
+        existingCourse,
+        newTitle,
+        mode,
+        depth,
+        chunkIndex: idx,
+        totalChunks: studioChunks.length,
+        chunkTitle: cur.title,
+        chunkText: cur.text
+      });
+
+      const rawOutput = await generateCourseJsonWithRetry(
+        { ...cfg, prompt, signal: aiAbortController.signal },
+        (statusMsg) => appendLog(statusMsg)
+      );
+
+      const parsed = parseAndValidateCourseJson(rawOutput);
+      const res = mergeCourseChunk(store.courses[parsed.course.id], parsed);
+      store.upsertCourse(res.mergedCourse);
+
+      targetCourseId = res.mergedCourse.course.id;
+      refreshStudioCourses(targetCourseId);
+      studioCopiedSet.add(idx);
+      renderStudioChunkUi();
+
+      const s = res.summary;
+      appendLog(
+        `✅ Merged "${cur.title}" (+${s.learningPath.added} nodes, +${s.flashcards.added} cards, +${s.formulas.added} formulas, +${s.examQuestions.added} Qs)`
+      );
+
+      // Gentle pause between batch chapters to respect free-tier RPM
+      if (indicesToRun.length > 1 && idx !== indicesToRun[indicesToRun.length - 1]) {
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+    }
+  } catch (err) {
+    if (err.name === "AbortError") {
+      appendLog("⏹ Stopped by user.");
+    } else if (errBox) {
+      errBox.textContent = err.message || String(err);
+      errBox.classList.remove("hidden");
+    }
+  } finally {
+    aiAbortController = null;
+    if (oneBtn) oneBtn.disabled = false;
+    if (allBtn) allBtn.disabled = false;
+    stopBtn?.classList.add("hidden");
+  }
 }
 
 function refreshSyncModal() {
@@ -325,6 +467,74 @@ function wireEvents() {
     if (studioChunkIdx < studioChunks.length - 1) { studioChunkIdx += 1; renderStudioChunkUi(); }
   });
 
+  // Direct AI Settings events
+  document.getElementById("ai-provider")?.addEventListener("change", (e) => {
+    const p = e.target.value;
+    const preset = AI_PRESETS[p] || AI_PRESETS.gemini;
+    const modEl = document.getElementById("ai-model");
+    const urlEl = document.getElementById("ai-base-url");
+    if (modEl) modEl.value = preset.defaultModel;
+    if (urlEl) urlEl.value = preset.baseUrl;
+    document.getElementById("ai-baseurl-wrap")?.classList.toggle("hidden", p === "gemini");
+    document.getElementById("ai-detect-models-btn")?.classList.toggle("hidden", p !== "gemini");
+    document.getElementById("ai-model-picker")?.classList.add("hidden");
+    readAndSaveAiSettings();
+  });
+
+  ["ai-api-key", "ai-model", "ai-base-url"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", readAndSaveAiSettings);
+  });
+
+  document.getElementById("ai-detect-models-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const errBox = document.getElementById("studio-error-box");
+    const picker = document.getElementById("ai-model-picker");
+    errBox?.classList.add("hidden");
+    btn.disabled = true;
+    btn.textContent = "...";
+    try {
+      const apiKey = document.getElementById("ai-api-key")?.value.trim() || "";
+      const models = await listGeminiModels(apiKey);
+      if (!models.length) throw new Error("No text models found for this key.");
+      if (picker) {
+        picker.innerHTML = models.map((m) => `<option value="${m}">${m}</option>`).join("");
+        picker.classList.remove("hidden");
+        document.getElementById("ai-model").value = models[0];
+        readAndSaveAiSettings();
+      }
+    } catch (err) {
+      if (errBox) {
+        errBox.textContent = err.message;
+        errBox.classList.remove("hidden");
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "🔍 Detect";
+    }
+  });
+
+  document.getElementById("ai-model-picker")?.addEventListener("change", (e) => {
+    document.getElementById("ai-model").value = e.target.value;
+    readAndSaveAiSettings();
+  });
+
+  document.getElementById("studio-ai-one-btn")?.addEventListener("click", () => {
+    if (!studioChunks.length) return;
+    runDirectAiGeneration([studioChunkIdx]);
+  });
+
+  document.getElementById("studio-ai-all-btn")?.addEventListener("click", () => {
+    if (!studioChunks.length) return;
+    const remaining = studioChunks
+      .map((_, i) => i)
+      .filter((i) => !studioCopiedSet.has(i));
+    runDirectAiGeneration(remaining.length ? remaining : studioChunks.map((_, i) => i));
+  });
+
+  document.getElementById("studio-ai-stop-btn")?.addEventListener("click", () => {
+    aiAbortController?.abort();
+  });
+
   document.getElementById("studio-copy-prompt-btn")?.addEventListener("click", async () => {
     if (!studioChunks.length) return;
     const targetVal = document.getElementById("studio-target-course")?.value || "__new__";
@@ -351,7 +561,7 @@ function wireEvents() {
     const btn = document.getElementById("studio-copy-prompt-btn");
     if (btn) {
       const orig = btn.textContent;
-      btn.textContent = "✓ Copied! Paste into your AI";
+      btn.textContent = "✓ Copied!";
       setTimeout(() => { btn.textContent = orig; }, 1800);
     }
   });
