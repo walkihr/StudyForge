@@ -328,6 +328,62 @@ class Store {
     this.emit();
   }
 
+  removeTopicFromCourse(courseId, topicId) {
+    const c = this.courses[courseId];
+    if (!c) return;
+    const updated = {
+      ...c,
+      topics: (c.topics || []).filter((tp) => tp.id !== topicId),
+      learningPath: (c.learningPath || []).filter((n) => n.topicId !== topicId),
+      flashcards: (c.flashcards || []).filter((f) => f.topicId !== topicId),
+      formulas: (c.formulas || []).filter((f) => f.topicId !== topicId),
+      examQuestions: (c.examQuestions || []).filter((q) => q.topicId !== topicId),
+      updatedAt: Date.now()
+    };
+    this.upsertCourse(updated);
+  }
+
+  moveTopicToCourse(fromCourseId, topicId, toCourseId) {
+    const src = this.courses[fromCourseId];
+    const dst = this.courses[toCourseId];
+    if (!src || !dst || fromCourseId === toCourseId) return;
+
+    const topic = (src.topics || []).find((tp) => tp.id === topicId);
+    if (!topic) return;
+
+    const tag = Date.now().toString(36).slice(-4);
+    const dstTopicIds = new Set((dst.topics || []).map((tp) => tp.id));
+    const newTopicId = dstTopicIds.has(topicId) ? `${topicId}-${tag}` : topicId;
+    const nextOrder = (dst.topics || []).reduce((m, tp) => Math.max(m, tp.order || 0), 0) + 1;
+
+    const safeItem = (item, existingArr) => {
+      const ids = new Set((existingArr || []).map((x) => x.id));
+      const newId = ids.has(item.id) ? `${item.id}-${tag}` : item.id;
+      return { ...item, id: newId, topicId: newTopicId };
+    };
+
+    const movedTopic = { ...topic, id: newTopicId, order: nextOrder };
+    const movedNodes = (src.learningPath || [])
+      .filter((n) => n.topicId === topicId)
+      .map((n, i) => ({ ...safeItem(n, dst.learningPath), order: (dst.learningPath?.length || 0) + i + 1 }));
+    const movedCards = (src.flashcards || []).filter((f) => f.topicId === topicId).map((f) => safeItem(f, dst.flashcards));
+    const movedFormulas = (src.formulas || []).filter((f) => f.topicId === topicId).map((f) => safeItem(f, dst.formulas));
+    const movedExams = (src.examQuestions || []).filter((q) => q.topicId === topicId).map((q) => safeItem(q, dst.examQuestions));
+
+    const updatedDst = {
+      ...dst,
+      topics: [...(dst.topics || []), movedTopic],
+      learningPath: [...(dst.learningPath || []), ...movedNodes],
+      flashcards: [...(dst.flashcards || []), ...movedCards],
+      formulas: [...(dst.formulas || []), ...movedFormulas],
+      examQuestions: [...(dst.examQuestions || []), ...movedExams],
+      updatedAt: Date.now()
+    };
+
+    this.upsertCourse(updatedDst);
+    this.removeTopicFromCourse(fromCourseId, topicId);
+  }
+
   deleteCourse(courseId) {
     delete this.courses[courseId];
     delete this.progress.completedNodes[courseId];
