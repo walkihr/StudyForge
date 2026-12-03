@@ -787,7 +787,13 @@ function wireEvents() {
 
 async function bootstrap() {
   wireEvents();
-  store.subscribe(() => renderApp());
+  store.subscribe((_, reason) => {
+    if (reason === "cloud" && store.ui.view === "course") {
+      updateSyncBadge();
+      return;
+    }
+    renderApp();
+  });
   try {
     await store.initCloud(() => {
       updateSyncBadge();
