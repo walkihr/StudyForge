@@ -71,7 +71,7 @@
           <label>Target Course</label>
           <div class="row-gap">
             <select id="studio-target-course" style="flex:1;"></select>
-            <input type="text" id="studio-new-title" placeholder="New course title (e.g. Marketing)" style="flex:1;" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore />
+            <input type="text" id="studio-new-title" placeholder="New course title (e.g. Marketing)" style="flex:1;" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
           </div>
         </div>
 
@@ -121,15 +121,14 @@
             <label style="margin:0;">Manual Chapter Ranges (one per line: <code>start-end: Title</code>)</label>
             <button class="btn btn-sm btn-secondary" id="studio-prefill-manual-btn" type="button">✨ Fill from Auto-Detect</button>
           </div>
-          <textarea id="studio-manual-ranges" rows="5" placeholder="1-18: Grundlagen der BWL&#10;19-33: Leistungserstellung &amp; Rentabilität&#10;34-47: Rechtsformen&#10;48-77: Unternehmensführung" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
+          <textarea id="studio-manual-ranges" rows="5" placeholder="1-18: Grundlagen der BWL&#10;19-33: Leistungserstellung &amp; Rentabilität&#10;34-47: Rechtsformen&#10;48-77: Unternehmensführung" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other"></textarea>
         </div>
 
         <div class="field">
           <label>Or paste script text directly:</label>
-          <textarea id="studio-raw-text" rows="3" placeholder="Paste lecture notes / script text here..." autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
+          <textarea id="studio-raw-text" rows="3" placeholder="Paste lecture notes / script text here..." autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other"></textarea>
         </div>
 
-        <!-- Direct AI API Settings (Zero Copy-Paste) -->
         <details class="preview-box" id="studio-ai-details" style="margin-top:8px;">
           <summary style="cursor:pointer; font-weight:700;">🤖 Auto-Generate API Settings (Skip Copy-Pasting — Stored Locally Only)</summary>
           <div class="mt-2">
@@ -146,21 +145,24 @@
               </div>
               <div class="field" style="flex:1; min-width:200px;">
                 <label>API Key (saved only in this browser)</label>
-                <input type="password" id="ai-api-key" placeholder="Paste API key..." autocomplete="off" data-lpignore="true" data-1p-ignore />
+                <div class="row-gap" style="flex-wrap:nowrap;">
+                  <input type="text" id="ai-api-key" class="masked-input" placeholder="Paste API key..." autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
+                  <button class="btn btn-sm btn-secondary" id="ai-key-toggle-btn" type="button" title="Show/Hide Key">👁</button>
+                </div>
               </div>
             </div>
             <div class="row-gap">
               <div class="field" style="flex:1; min-width:200px;">
                 <label>Model ID</label>
                 <div class="row-gap" style="flex-wrap:nowrap;">
-                  <input type="text" id="ai-model" placeholder="gemini-3.8-flash" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore />
+                  <input type="text" id="ai-model" placeholder="gemini-3.8-flash" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
                   <button class="btn btn-sm btn-secondary" id="ai-detect-models-btn" type="button" title="Fetch available models">🔍 Detect</button>
                 </div>
                 <select id="ai-model-picker" class="hidden mt-1"></select>
               </div>
               <div class="field" style="flex:1; min-width:200px;" id="ai-baseurl-wrap">
                 <label>Endpoint URL</label>
-                <input type="text" id="ai-base-url" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore />
+                <input type="text" id="ai-base-url" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
               </div>
             </div>
           </div>
@@ -203,7 +205,7 @@
           </label>
           <button class="btn btn-ghost" id="import-sample-btn" data-i18n="loadDemo">Load Demo Course</button>
         </div>
-        <textarea class="mt-2" id="import-textarea" rows="9" data-i18n-placeholder="pasteJsonPlaceholder" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
+        <textarea class="mt-2" id="import-textarea" rows="9" data-i18n-placeholder="pasteJsonPlaceholder" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other"></textarea>
         <div id="import-preview-box" class="preview-box hidden"></div>
         <div id="import-error-box" class="error-box hidden"></div>
         <div class="modal-footer">
@@ -211,6 +213,20 @@
           <button class="btn btn-primary hidden" id="apply-import-btn" data-i18n="applyImport">Confirm Import / Merge</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Manage Chapters Modal (Move / Remove Topics) -->
+  <div class="modal-backdrop hidden" id="manage-chapters-modal">
+    <div class="modal card" style="max-width:680px;">
+      <div class="modal-header">
+        <h2 id="manage-chapters-title">Manage Chapters</h2>
+        <button class="icon-btn" data-close-modal="manage-chapters-modal">✕</button>
+      </div>
+      <p class="muted" style="margin-top:0; font-size:0.86rem;">
+        Accidentally imported a chapter into the wrong course? Move it directly to another course or remove it cleanly (deletes its path nodes, flashcards, formulas &amp; exam questions).
+      </p>
+      <div id="manage-chapters-body"></div>
     </div>
   </div>
 
@@ -224,20 +240,20 @@
       <div id="sync-status-banner" class="preview-box"></div>
       <div id="sync-diag-box" class="muted" style="font-size:0.83rem; margin-bottom:12px;"></div>
 
-      <div id="sync-auth-form">
+      <form id="sync-auth-form" onsubmit="return false;">
         <div class="field">
           <label data-i18n="syncEmail">Email</label>
-          <input type="email" id="sync-email" placeholder="you@example.com" />
+          <input type="email" id="sync-email" placeholder="you@example.com" autocomplete="email" disabled />
         </div>
         <div class="field">
           <label data-i18n="syncPassword">Password</label>
-          <input type="password" id="sync-password" placeholder="••••••••" />
+          <input type="password" id="sync-password" placeholder="••••••••" autocomplete="current-password" disabled />
         </div>
         <div class="row-gap">
           <button class="btn btn-primary" id="sync-signin-btn" type="button" data-i18n="syncSignIn">Sign In</button>
           <button class="btn btn-secondary" id="sync-signup-btn" type="button" data-i18n="syncSignUp">Create Account</button>
         </div>
-      </div>
+      </form>
 
       <div id="sync-connected-actions" class="row-gap hidden">
         <button class="btn btn-primary" id="sync-now-btn" type="button" data-i18n="syncNow">Force Sync Now</button>
@@ -250,7 +266,7 @@
       <hr class="divider" />
       <div class="field">
         <label data-i18n="syncConfigLabel">Firebase Config JSON (optional if set in js/firebase-config.js)</label>
-        <textarea id="sync-config-input" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
+        <textarea id="sync-config-input" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other"></textarea>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" id="save-firebase-config-btn" type="button" data-i18n="saveConfig">Save Config &amp; Connect</button>
