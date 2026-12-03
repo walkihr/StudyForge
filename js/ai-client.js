@@ -63,7 +63,6 @@ export async function listGeminiModels(apiKey) {
     .map((m) => m.name.replace(/^models\//, ""))
     .filter((name) => !/image|tts|audio|embedding|aqa|robotics/i.test(name));
 
-  // Prefer flash models near the top, newest first
   models.sort((a, b) => {
     const aFlash = /flash/i.test(a) ? 0 : 1;
     const bFlash = /flash/i.test(b) ? 0 : 1;
@@ -90,7 +89,8 @@ async function callOnce({ provider, apiKey, baseUrl, model, prompt, signal }) {
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
           responseMimeType: "application/json",
-          temperature: 0.2
+          temperature: 0.2,
+          maxOutputTokens: 16384
         }
       })
     });
@@ -104,14 +104,13 @@ async function callOnce({ provider, apiKey, baseUrl, model, prompt, signal }) {
 
     const cand = data.candidates?.[0];
     if (cand?.finishReason === "MAX_TOKENS") {
-      throw new Error("AI hit max output length—try a smaller Max Chunk Size or generate Klausurfragen separately.");
+      throw new Error("AI hit max output length—try Balanced depth, a smaller Max Chunk Size, or Manual page ranges.");
     }
     const text = (cand?.content?.parts || []).map((p) => p.text || "").join("");
     if (!text) throw new Error("Gemini returned an empty response.");
     return text;
   }
 
-  // OpenAI-compatible (Groq / OpenRouter / OpenAI / Ollama)
   const endpoint = baseUrl || AI_PRESETS[provider]?.baseUrl;
   if (!endpoint) throw new Error("Missing API endpoint URL.");
   if (provider !== "ollama" && !apiKey) throw new Error("Missing API key.");
@@ -129,7 +128,6 @@ async function callOnce({ provider, apiKey, baseUrl, model, prompt, signal }) {
   }
 
   let res = await fetch(endpoint, { method: "POST", signal, headers, body: JSON.stringify(body) });
-  // Fallback if provider/model rejects response_format
   if (res.status === 400 && body.response_format) {
     delete body.response_format;
     res = await fetch(endpoint, { method: "POST", signal, headers, body: JSON.stringify(body) });
