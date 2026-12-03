@@ -172,7 +172,8 @@ export async function pushProgressCloud(progressObj) {
   try {
     const { doc, setDoc } = fb.mods.fsMod;
     const ref = doc(fb.db, "users", fb.user.uid, "meta", "progress");
-    await setDoc(ref, progressObj, { merge: false });
+    const clean = JSON.parse(JSON.stringify(progressObj));
+    await setDoc(ref, clean, { merge: true });
     syncDiag.lastSyncAt = Date.now();
     syncDiag.lastError = null;
   } catch (err) {
@@ -186,7 +187,8 @@ export async function pushCourseCloud(courseObj) {
   try {
     const { doc, setDoc } = fb.mods.fsMod;
     const ref = doc(fb.db, "users", fb.user.uid, "courses", courseObj.course.id);
-    await setDoc(ref, courseObj);
+    const clean = JSON.parse(JSON.stringify(courseObj));
+    await setDoc(ref, clean);
     if (!syncDiag.cloudCourseIds.includes(courseObj.course.id)) {
       syncDiag.cloudCourseIds.push(courseObj.course.id);
     }
