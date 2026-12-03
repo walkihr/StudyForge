@@ -56,7 +56,7 @@
       <!-- Panel 1: Script Studio -->
       <div id="imp-panel-studio">
         <p class="muted" style="margin-top:0; font-size:0.88rem;">
-          Upload a PDF or text script of any length. Choose your slicing mode, chunk size, and AI depth so nothing gets skipped.
+          Upload a PDF or text script. Generate &amp; merge chapters <strong>automatically with an AI API key</strong> (zero copy-paste), or copy prompts manually.
         </p>
 
         <div class="row-gap">
@@ -71,7 +71,7 @@
           <label>Target Course</label>
           <div class="row-gap">
             <select id="studio-target-course" style="flex:1;"></select>
-            <input type="text" id="studio-new-title" placeholder="New course title (e.g. Marketing)" style="flex:1;" />
+            <input type="text" id="studio-new-title" placeholder="New course title (e.g. Marketing)" style="flex:1;" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore />
           </div>
         </div>
 
@@ -121,13 +121,50 @@
             <label style="margin:0;">Manual Chapter Ranges (one per line: <code>start-end: Title</code>)</label>
             <button class="btn btn-sm btn-secondary" id="studio-prefill-manual-btn" type="button">✨ Fill from Auto-Detect</button>
           </div>
-          <textarea id="studio-manual-ranges" rows="5" placeholder="1-18: Grundlagen der BWL&#10;19-33: Leistungserstellung &amp; Rentabilität&#10;34-47: Rechtsformen&#10;48-77: Unternehmensführung"></textarea>
+          <textarea id="studio-manual-ranges" rows="5" placeholder="1-18: Grundlagen der BWL&#10;19-33: Leistungserstellung &amp; Rentabilität&#10;34-47: Rechtsformen&#10;48-77: Unternehmensführung" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
         </div>
 
         <div class="field">
           <label>Or paste script text directly:</label>
-          <textarea id="studio-raw-text" rows="4" placeholder="Paste lecture notes / script text here..."></textarea>
+          <textarea id="studio-raw-text" rows="3" placeholder="Paste lecture notes / script text here..." autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
         </div>
+
+        <!-- Direct AI API Settings (Zero Copy-Paste) -->
+        <details class="preview-box" id="studio-ai-details" style="margin-top:8px;">
+          <summary style="cursor:pointer; font-weight:700;">🤖 Auto-Generate API Settings (Skip Copy-Pasting — Stored Locally Only)</summary>
+          <div class="mt-2">
+            <div class="row-gap">
+              <div class="field" style="flex:1; min-width:200px;">
+                <label>AI Provider</label>
+                <select id="ai-provider">
+                  <option value="gemini">Google Gemini (Free via aistudio.google.com)</option>
+                  <option value="groq">Groq (Free Tier)</option>
+                  <option value="openrouter">OpenRouter (Free/Paid)</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="ollama">Local Ollama (Offline)</option>
+                </select>
+              </div>
+              <div class="field" style="flex:1; min-width:200px;">
+                <label>API Key (saved only in this browser)</label>
+                <input type="password" id="ai-api-key" placeholder="Paste API key..." autocomplete="off" data-lpignore="true" data-1p-ignore />
+              </div>
+            </div>
+            <div class="row-gap">
+              <div class="field" style="flex:1; min-width:200px;">
+                <label>Model ID</label>
+                <div class="row-gap" style="flex-wrap:nowrap;">
+                  <input type="text" id="ai-model" placeholder="gemini-3.8-flash" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore />
+                  <button class="btn btn-sm btn-secondary" id="ai-detect-models-btn" type="button" title="Fetch available models">🔍 Detect</button>
+                </div>
+                <select id="ai-model-picker" class="hidden mt-1"></select>
+              </div>
+              <div class="field" style="flex:1; min-width:200px;" id="ai-baseurl-wrap">
+                <label>Endpoint URL</label>
+                <input type="text" id="ai-base-url" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore />
+              </div>
+            </div>
+          </div>
+        </details>
 
         <div id="studio-chunks-box" class="preview-box hidden">
           <div class="row-between">
@@ -141,10 +178,17 @@
             <select id="studio-chunk-select"></select>
           </div>
           <p class="muted" id="studio-chunk-preview" style="font-size:0.82rem; margin:0 0 10px;"></p>
+
           <div class="row-gap">
-            <button class="btn btn-primary" id="studio-copy-prompt-btn" type="button">📋 Copy Prompt + This Chapter</button>
-            <button class="btn btn-secondary" id="studio-goto-paste-btn" type="button">Paste AI Output Here →</button>
+            <button class="btn btn-primary" id="studio-ai-one-btn" type="button">⚡ Auto-Generate This Chapter</button>
+            <button class="btn btn-success" id="studio-ai-all-btn" type="button">🚀 Auto-Generate All Remaining</button>
+            <button class="btn btn-danger hidden" id="studio-ai-stop-btn" type="button">⏹ Stop</button>
           </div>
+          <div class="row-gap mt-2">
+            <button class="btn btn-secondary btn-sm" id="studio-copy-prompt-btn" type="button">📋 Copy Prompt (Manual)</button>
+            <button class="btn btn-ghost btn-sm" id="studio-goto-paste-btn" type="button">Paste AI Output →</button>
+          </div>
+          <div id="studio-ai-log" class="muted mt-2 hidden" style="font-size:0.84rem; max-height:130px; overflow-y:auto;"></div>
         </div>
         <div id="studio-error-box" class="error-box hidden"></div>
       </div>
@@ -159,7 +203,7 @@
           </label>
           <button class="btn btn-ghost" id="import-sample-btn" data-i18n="loadDemo">Load Demo Course</button>
         </div>
-        <textarea class="mt-2" id="import-textarea" rows="9" data-i18n-placeholder="pasteJsonPlaceholder"></textarea>
+        <textarea class="mt-2" id="import-textarea" rows="9" data-i18n-placeholder="pasteJsonPlaceholder" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
         <div id="import-preview-box" class="preview-box hidden"></div>
         <div id="import-error-box" class="error-box hidden"></div>
         <div class="modal-footer">
@@ -206,7 +250,7 @@
       <hr class="divider" />
       <div class="field">
         <label data-i18n="syncConfigLabel">Firebase Config JSON (optional if set in js/firebase-config.js)</label>
-        <textarea id="sync-config-input" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'></textarea>
+        <textarea id="sync-config-input" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" id="save-firebase-config-btn" type="button" data-i18n="saveConfig">Save Config &amp; Connect</button>
