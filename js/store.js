@@ -279,4 +279,177 @@ class Store {
       if (immediateCloud) {
         this.syncTimer = null;
         pushProgressCloud(this.progress).catch(console.warn);
-      } else
+      } else {
+        this.syncTimer = setTimeout(() => {
+          this.syncTimer = null;
+          pushProgressCloud(this.progress).catch(console.warn);
+        }, 400);
+      }
+    }
+  }
+
+  ensureToday() {
+    const k = todayKey();
+    if (!this.progress.daily) this.progress.daily = {};
+    if (!this.progress.daily[k]) {
+      this.progress.daily[k] = {
+        xp: 0,
+        minutes: 0,
+        reviews: 0,
+        answered: 0,
+        byMode: { path: 0, cards: 0, formulas: 0, exam: 0 }
+      };
+    } else if (!this.progress.daily[k].byMode) {
+      this.progress.daily[k].byMode = { path: 0, cards: 0, formulas: 0, exam: 0 };
+    }
+    return this.progress.daily[k];
+  }
+
+  logStudyMinute(mode) {
+    const d = this.ensureToday();
+    d.minutes = (d.minutes || 0) + 1;
+    if (d.byMode && mode in d.byMode) d.byMode[mode] = (d.byMode[mode] || 0) + 1;
+    this.touchProgress(true, false, false);
+  }
+
+  setLanguage(lang) {
+    this.progress.lang = lang;
+    this.touchProgress(true, true, false);
+  }
+
+  upsertCourse(courseObj) {
+    const id = courseObj.course.id;
+    if (this.progress.deletedCourses?.[id]) {
+      delete this.progress.deletedCourses[id];
+    }
+    this.courses[id] = courseObj;
+    this.saveLocal();
+    pushCourseCloud(courseObj).catch(console.warn);
+    this.emit();
+  }
+
+  deleteCourse(courseId) {
+    delete this.courses[courseId];
+    delete this.progress.completedNodes[courseId];
+    delete this.progress.flashcards[courseId];
+    delete this.progress.topicStats[courseId];
+    this.progress.examHistory = (this.progress.examHistory || []).filter((e) => e.courseId !== courseId);
+    if (!this.progress.deletedCourses) this.progress.deletedCourses = {};
+    this.progress.deletedCourses[courseId] = Date.now();
+    if (this.ui.courseId === courseId) {
+      this.ui.view = "landing";
+      this.ui.courseId = null;
+    }
+    deleteCourseCloud(courseId).catch(console.warn);
+    this.touchProgress(true, true, true);
+  }
+
+  completePathNode(courseId, nodeId, xpGain = 50) {
+    if (!this.progress.completedNodes) this.progress.completedNodes = {};
+    if (!this.progress.completedNodes[courseId]) this.progress.completedNodes[courseId] = {};
+    const alreadyDone = !!this.progress.completedNodes[courseId][nodeId];
+    this.progress.completedNodes[courseId][nodeId] = Date.now();
+    const earned = alreadyDone ? Math.round(xpGain * 0.4) : xpGain;
+    this.progress.xp = (this.progress.xp || 0) + earned;
+    const d = this.ensureToday();
+    d.xp = (d.xp || 0) + earned;
+    d.byMode.path = (d.byMode.path || 0) + 1;
+    this.touchProgress(true, false, true);
+    return earned;
+  }
+
+  recordFlashcardReview(courseId, cardId, rating) {
+    if (!this.progress.flashcards) this.progress.flashcards = {};
+    if (!this.progress.flashcards[courseId]) this.progress.flashcards[courseId] = {};
+    const prev = this.progress.flashcards[courseId][cardId];
+    this.progress.flashcards[courseId][cardId] = reviewCard(prev, rating);
+    const d = this.ensureToday();
+    d.reviews = (d.reviews || 0) + 1;
+    const pts = rating >= 3 ? 10 : 5;
+    d.xp = (d.xp || 0) + pts;
+    d.byMode.cards = (d.byMode.cards || 0) + 1;
+    this.progress.xp = (this.progress.xp || 0) + pts;
+    this.touchProgress(true, false, false);
+  }
+
+  recordQuestionOutcome(courseId, topicId, isCorrect) {
+    if (!this.progress.topicStats) this.progress.topicStats = {};
+    if (!this.progress.topicStats[courseId]) this.progress.topicStats[courseId] = {};
+    if (!this.progress.topicStats[courseId][topicId]) {
+      this.progress.topicStats[courseId][topicId] = { correct: 0, total: 0 };
+    }
+    this.progress.topicStats[courseId][topicId].total += 1;
+    if (isCorrect) this.progress.topicStats[courseId][topicId].correct += 1;
+    const d = this.ensureToday();
+    d.answered = (d.answered || 0) + 1;
+    if (isCorrect) {
+      d.xp = (d.xp || 0) + 15;
+      this.progress.xp = (this.progress.xp || 0) + 15;
+    }
+    this.touchProgress(true, false, false);
+  }
+
+  recordExamResult(courseId, mode, earned, total, durationSec) {
+    const pct = total > 0 ? Math.round((earned / total) * 100) : 0;
+    const entry = {
+      id: `res-${Date.now()}`,
+      courseId,
+      date: Date.now(),
+      mode,
+      earned,
+      total,
+      pct,
+      durationSec
+    };
+    if (!this.progress.examHistory) this.progress.examHistory = [];
+    this.progress.examHistory.push(entry);
+    const d = this.ensureToday();
+    const xpGain = Math.round(earned * 5);
+    d.xp = (d.xp || 0) + xpGain;
+    d.byMode.exam = (d.byMode.exam || 0) + 1;
+    this.progress.xp = (this.progress.xp || 0) + xpGain;
+    this.touchProgress(true, false, true);
+    return entry.id;
+  }
+
+  updateExamResult(resultId, earned, total) {
+    const entry = (this.progress.examHistory || []).find((e) => e.id === resultId);
+    if (!entry) return;
+    entry.earned = earned;
+    entry.total = total;
+    entry.pct = total > 0 ? Math.round((earned / total) * 100) : 0;
+    this.touchProgress(true, false, true);
+  }
+
+  getStreakDays() {
+    let streak = 0;
+    const cursor = new Date();
+    if (!this.progress.daily?.[todayKey(cursor)]) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (true) {
+      const k = todayKey(cursor);
+      const entry = this.progress.daily?.[k];
+      if (entry && (entry.xp > 0 || entry.minutes > 0 || entry.reviews > 0 || entry.answered > 0)) {
+        streak += 1;
+        cursor.setDate(cursor.getDate() - 1);
+      } else {
+        break;
+      }
+    }
+    return streak;
+  }
+
+  getDueCardsCount(courseId) {
+    const course = this.courses[courseId];
+    if (!course) return 0;
+    const now = Date.now();
+    const cardMap = this.progress.flashcards?.[courseId] || {};
+    return (course.flashcards || []).filter((c) => {
+      const s = cardMap[c.id];
+      return !s || (s.due || 0) <= now;
+    }).length;
+  }
+}
+
+export const store = new Store();
