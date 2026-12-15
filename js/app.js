@@ -2,6 +2,7 @@ import { store } from "./store.js";
 import { t } from "./i18n.js";
 import { parseAndValidateCourseJson, mergeCourseChunk } from "./merger.js";
 import { escapeHtml } from "./render.js";
+import { getRelicState } from "./relic.js";
 import {
   extractTextFromFile,
   sliceScriptSmart,
@@ -41,6 +42,8 @@ let studioCopiedSet = new Set();
 let aiAbortController = null;
 let editingTopicId = null;
 let editingNodeId = null;
+let editingStepKey = null; // `${nodeId}:${stepIdx}`
+let toastTimer = null;
 
 function applyStaticI18n() {
   const lang = store.progress.lang;
@@ -66,6 +69,38 @@ function updateSyncBadge() {
   }
 }
 
+function updateRelicHud(xpEvent = null) {
+  const relic = getRelicState(store.progress.xp);
+  const pill = document.getElementById("nav-relic-btn");
+  const iconEl = document.getElementById("relic-pill-icon");
+  const nameEl = document.getElementById("relic-pill-name");
+  const fillEl = document.getElementById("relic-pill-fill");
+
+  if (iconEl) iconEl.textContent = relic.icon;
+  if (nameEl) nameEl.textContent = `${relic.name} (${relic.pct}%)`;
+  if (fillEl) fillEl.style.width = `${relic.pct}%`;
+  if (pill) pill.title = `${relic.icon} ${relic.name} — ${relic.currentInStage}/${relic.neededForStage} XP (${relic.xpToNext} XP to next stage)`;
+
+  if (xpEvent && xpEvent.amount > 0) {
+    if (pill) {
+      pill.classList.remove("relic-pulse");
+      void pill.offsetWidth;
+      pill.classList.add("relic-pulse");
+    }
+    const prevRelic = getRelicState(xpEvent.prevXp);
+    const evolved = prevRelic.id !== relic.id || prevRelic.astralRank !== relic.astralRank;
+    const toast = document.getElementById("xp-toast");
+    if (toast) {
+      toast.className = `xp-toast${evolved ? " evolved" : ""}`;
+      toast.innerHTML = evolved
+        ? `${relic.icon} <strong>Forged!</strong> +${xpEvent.amount} XP → <strong>${escapeHtml(relic.name)}</strong>!`
+        : `${relic.icon} +${xpEvent.amount} XP · ${escapeHtml(relic.name)} (${relic.pct}%)`;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add("hidden"), evolved ? 4200 : 2400);
+    }
+  }
+}
+
 function applyCourseAppearance(courseObj) {
   if (courseObj) {
     document.body.dataset.courseTheme = courseObj.course.theme || "azeroth";
@@ -79,6 +114,7 @@ function applyCourseAppearance(courseObj) {
 function renderApp() {
   applyStaticI18n();
   updateSyncBadge();
+  updateRelicHud(null);
   const lang = store.progress.lang;
 
   if (store.ui.view === "stats") {
@@ -96,7 +132,7 @@ function renderApp() {
         <div class="row-between">
           <div class="row-gap">
             <button class="btn btn-secondary btn-sm" id="back-hub-btn">${t(lang, "backToHub")}</button>
-            <h2 style="margin:0;">${escapeHtml(courseObj.course.icon || "📘")} ${escapeHtml(courseObj.course.title)}</h2>
+            <h2 style="margin:0;">${courseObj.course.icon || "📘"} ${escapeHtml(courseObj.course.title)}</h2>
           </div>
           <div class="row-gap">
             <button class="btn btn-secondary btn-sm" id="customize-course-btn">🎨 Customize</button>
@@ -125,6 +161,7 @@ function renderApp() {
     root.querySelector("#manage-chapters-btn").addEventListener("click", () => {
       editingTopicId = null;
       editingNodeId = null;
+      editingStepKey = null;
       openManageChaptersModal(courseObj.course.id);
     });
     root.querySelectorAll("[data-tab]").forEach((btn) => {
@@ -214,7 +251,7 @@ function openManageChaptersModal(courseId) {
         : `<div>
              <strong>${escapeHtml(tp.title)}</strong>
              <div class="muted" style="font-size:0.8rem;">
-               ${topicNodes.length} path nodes · ${cCount} cards · ${fCount} formulas · ${eCount} exam Qs
+               ${topicNodes.length} path modules · ${cCount} cards · ${fCount} formulas · ${eCount} exam Qs
              </div>
            </div>`;
 
@@ -228,23 +265,51 @@ function openManageChaptersModal(courseId) {
         : "";
 
       const nodesHtml = topicNodes.length
-        ? `<details class="mt-1">
-             <summary class="muted" style="cursor:pointer; font-size:0.82rem;">Edit Learning Path Nodes (${topicNodes.length})</summary>
+        ? `<details class="mt-1" open>
+             <summary class="muted" style="cursor:pointer; font-size:0.82rem;">Learning Path Modules (${topicNodes.length})</summary>
              <div class="mt-1" style="display:flex; flex-direction:column; gap:6px;">
-               ${topicNodes.map((nd) => editingNodeId === nd.id
-                 ? `<div class="row-gap">
-                      <input type="text" style="flex:1;" data-node-title-inp="${escapeHtml(nd.id)}" value="${escapeHtml(nd.title)}" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore="true" />
-                      <button class="btn btn-primary btn-sm" data-save-node="${escapeHtml(nd.id)}" type="button">Save</button>
-                      <button class="btn btn-secondary btn-sm" data-cancel-node type="button">Cancel</button>
-                    </div>`
-                 : `<div class="row-between" style="padding:6px 10px; background:rgba(0,0,0,0.22); border-radius:8px;">
-                      <span style="font-size:0.85rem;">${escapeHtml(nd.title)}</span>
-                      <div class="row-gap">
-                        <button class="btn btn-ghost btn-sm" data-edit-node="${escapeHtml(nd.id)}" type="button">✏️</button>
-                        <button class="btn btn-ghost btn-sm" data-del-node="${escapeHtml(nd.id)}" type="button">🗑</button>
-                      </div>
-                    </div>`
-               ).join("")}
+               ${topicNodes.map((nd, nIdx) => {
+                 const stepsHtml = (nd.steps || []).some((s) => s.title)
+                   ? `<details style="margin-top:4px; padding-left:10px;">
+                        <summary class="muted" style="cursor:pointer; font-size:0.76rem;">Step Titles (${(nd.steps || []).length})</summary>
+                        <div style="display:flex; flex-direction:column; gap:4px; margin-top:4px;">
+                          ${(nd.steps || []).map((st, sIdx) => {
+                            const skey = `${nd.id}:${sIdx}`;
+                            if (!st.title) return "";
+                            return editingStepKey === skey
+                              ? `<div class="row-gap">
+                                   <input type="text" style="flex:1; padding:4px 8px; font-size:0.8rem;" data-step-inp="${escapeHtml(skey)}" value="${escapeHtml(st.title)}" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore="true" />
+                                   <button class="btn btn-primary btn-sm" data-save-step="${escapeHtml(skey)}" type="button">Save</button>
+                                   <button class="btn btn-secondary btn-sm" data-cancel-step type="button">✕</button>
+                                 </div>`
+                              : `<div class="row-between" style="font-size:0.78rem; padding:2px 6px; background:rgba(255,255,255,0.03); border-radius:6px;">
+                                   <span class="muted">${sIdx + 1}. ${escapeHtml(st.title)}</span>
+                                   <button class="btn btn-ghost btn-sm" style="padding:2px 6px;" data-edit-step="${escapeHtml(skey)}" type="button">✏️</button>
+                                 </div>`;
+                          }).join("")}
+                        </div>
+                      </details>`
+                   : "";
+
+                 return editingNodeId === nd.id
+                   ? `<div class="row-gap">
+                        <input type="text" style="flex:1;" data-node-title-inp="${escapeHtml(nd.id)}" value="${escapeHtml(nd.title)}" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore="true" />
+                        <button class="btn btn-primary btn-sm" data-save-node="${escapeHtml(nd.id)}" type="button">Save</button>
+                        <button class="btn btn-secondary btn-sm" data-cancel-node type="button">Cancel</button>
+                      </div>`
+                   : `<div style="padding:6px 10px; background:rgba(0,0,0,0.22); border-radius:8px;">
+                        <div class="row-between">
+                          <span style="font-size:0.86rem; font-weight:600;">${nIdx + 1}. ${escapeHtml(nd.title)}</span>
+                          <div class="row-gap">
+                            <button class="btn btn-ghost btn-sm" data-up-node="${escapeHtml(nd.id)}" ${nIdx === 0 ? "disabled" : ""} type="button" title="Move Up">▲</button>
+                            <button class="btn btn-ghost btn-sm" data-down-node="${escapeHtml(nd.id)}" ${nIdx === topicNodes.length - 1 ? "disabled" : ""} type="button" title="Move Down">▼</button>
+                            <button class="btn btn-ghost btn-sm" data-edit-node="${escapeHtml(nd.id)}" type="button" title="Rename Module">✏️</button>
+                            <button class="btn btn-ghost btn-sm" data-del-node="${escapeHtml(nd.id)}" type="button" title="Delete Module">🗑</button>
+                          </div>
+                        </div>
+                        ${stepsHtml}
+                      </div>`;
+               }).join("")}
              </div>
            </details>`
         : "";
@@ -254,8 +319,8 @@ function openManageChaptersModal(courseId) {
           <div class="row-between">
             ${headerHtml}
             <div class="row-gap">
-              <button class="btn btn-ghost btn-sm" data-up-topic="${escapeHtml(tp.id)}" ${tIdx === 0 ? "disabled" : ""} type="button" title="Move Up">▲</button>
-              <button class="btn btn-ghost btn-sm" data-down-topic="${escapeHtml(tp.id)}" ${tIdx === topics.length - 1 ? "disabled" : ""} type="button" title="Move Down">▼</button>
+              <button class="btn btn-ghost btn-sm" data-up-topic="${escapeHtml(tp.id)}" ${tIdx === 0 ? "disabled" : ""} type="button" title="Move Chapter Up">▲</button>
+              <button class="btn btn-ghost btn-sm" data-down-topic="${escapeHtml(tp.id)}" ${tIdx === topics.length - 1 ? "disabled" : ""} type="button" title="Move Chapter Down">▼</button>
               <button class="btn btn-secondary btn-sm" data-edit-topic="${escapeHtml(tp.id)}" type="button">✏️ Rename</button>
               ${moveHtml}
               <button class="btn btn-danger btn-sm" data-del-topic="${escapeHtml(tp.id)}" type="button">🗑</button>
@@ -303,9 +368,31 @@ function openManageChaptersModal(courseId) {
         openManageChaptersModal(courseId);
       });
     });
+    body.querySelectorAll("[data-up-node]").forEach((btn) => {
+      btn.addEventListener("click", () => { store.movePathNodeOrder(courseId, btn.dataset.upNode, -1); openManageChaptersModal(courseId); });
+    });
+    body.querySelectorAll("[data-down-node]").forEach((btn) => {
+      btn.addEventListener("click", () => { store.movePathNodeOrder(courseId, btn.dataset.downNode, 1); openManageChaptersModal(courseId); });
+    });
+    body.querySelectorAll("[data-edit-step]").forEach((btn) => {
+      btn.addEventListener("click", () => { editingStepKey = btn.dataset.editStep; openManageChaptersModal(courseId); });
+    });
+    body.querySelectorAll("[data-cancel-step]").forEach((btn) => {
+      btn.addEventListener("click", () => { editingStepKey = null; openManageChaptersModal(courseId); });
+    });
+    body.querySelectorAll("[data-save-step]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const skey = btn.dataset.saveStep;
+        const [nid, idxStr] = skey.split(":");
+        const val = body.querySelector(`[data-step-inp="${CSS.escape(skey)}"]`)?.value || "";
+        store.renameLessonStep(courseId, nid, Number(idxStr), val);
+        editingStepKey = null;
+        openManageChaptersModal(courseId);
+      });
+    });
     body.querySelectorAll("[data-del-node]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (confirm("Delete this Learning Path node?")) {
+        if (confirm("Delete this Learning Path module?")) {
           store.deletePathNode(courseId, btn.dataset.delNode);
           openManageChaptersModal(courseId);
         }
@@ -627,6 +714,10 @@ function wireEvents() {
     renderApp();
   });
   document.getElementById("nav-stats-btn")?.addEventListener("click", () => {
+    store.ui.view = "stats";
+    renderApp();
+  });
+  document.getElementById("nav-relic-btn")?.addEventListener("click", () => {
     store.ui.view = "stats";
     renderApp();
   });
@@ -956,8 +1047,13 @@ function wireEvents() {
 async function bootstrap() {
   wireEvents();
   store.subscribe((_, reason) => {
+    if (reason === "xp") {
+      updateRelicHud(store.lastXpEvent);
+      return;
+    }
     if (reason === "cloud" && store.ui.view === "course") {
       updateSyncBadge();
+      updateRelicHud(null);
       return;
     }
     renderApp();
