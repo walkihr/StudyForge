@@ -167,13 +167,13 @@ export async function signOutUser() {
   await fb.mods.authMod.signOut(fb.auth);
 }
 
-export async function pushProgressCloud(progressObj) {
+export async function pushProgressCloud(progressObj, replace = false) {
   if (!fb?.user) return;
   try {
     const { doc, setDoc } = fb.mods.fsMod;
     const ref = doc(fb.db, "users", fb.user.uid, "meta", "progress");
     const clean = JSON.parse(JSON.stringify(progressObj));
-    await setDoc(ref, clean, { merge: true });
+    await setDoc(ref, clean, { merge: !replace });
     syncDiag.lastSyncAt = Date.now();
     syncDiag.lastError = null;
   } catch (err) {
