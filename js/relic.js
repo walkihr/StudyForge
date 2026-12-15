@@ -1,19 +1,19 @@
 export const RELIC_STAGES = [
-  { id: "rough", phase: "hearthstone", minXp: 0, maxXp: 200, icon: "🪨", name: "Rough Runestone", lore: "A raw slab of Azerothian slate awaits your first chisel strikes." },
-  { id: "chiseled", phase: "hearthstone", minXp: 200, maxXp: 400, icon: "⚒️", name: "Chiseled Stone", lore: "Clean edges emerge as core concepts lock into memory." },
-  { id: "etched", phase: "hearthstone", minXp: 400, maxXp: 600, icon: "🌀", name: "Spiral Etched", lore: "The ancient recall spiral is carved deep into the stone face." },
-  { id: "infused", phase: "hearthstone", minXp: 600, maxXp: 800, icon: "💠", name: "Arcane Infused", lore: "Mana light hums within the etched spiral." },
-  { id: "awakened", phase: "hearthstone", minXp: 800, maxXp: 1000, icon: "🩵", name: "Awakened Hearthstone", lore: "Radiant arcane power swirls—almost bound and forged!" },
-  { id: "seed", phase: "worldtree", minXp: 1000, maxXp: 1500, icon: "🌱", name: "Seed of Nordrassil", lore: "Your forged Hearthstone anchors a glowing World Tree sprout." },
-  { id: "sapling", phase: "worldtree", minXp: 1500, maxXp: 2500, icon: "🌿", name: "Sapling of Ashenvale", lore: "Emerald leaves unfurl above the runed stone at its roots." },
-  { id: "bough", phase: "worldtree", minXp: 2500, maxXp: 4000, icon: "🌳", name: "Ancient Bough", lore: "Golden wisps gather around your widening canopy." },
-  { id: "crown", phase: "worldtree", minXp: 4000, maxXp: 6000, icon: "✨", name: "Crown of the World Tree", lore: "A towering sanctuary powered by your forged Hearthstone." }
+  { id: "rough", phase: "hearthstone", minXp: 0, maxXp: 2000, icon: "🪨", name: "Rough Runestone", lore: "A raw slab of Azerothian slate awaits your first chisel strikes." },
+  { id: "chiseled", phase: "hearthstone", minXp: 2000, maxXp: 4000, icon: "⚒️", name: "Chiseled Stone", lore: "Clean edges emerge as core concepts lock into memory." },
+  { id: "etched", phase: "hearthstone", minXp: 4000, maxXp: 6000, icon: "🌀", name: "Spiral Etched", lore: "The ancient recall spiral is carved deep into the stone face." },
+  { id: "infused", phase: "hearthstone", minXp: 6000, maxXp: 8000, icon: "💠", name: "Arcane Infused", lore: "Mana light hums within the etched spiral." },
+  { id: "awakened", phase: "hearthstone", minXp: 8000, maxXp: 10000, icon: "🩵", name: "Awakened Hearthstone", lore: "Radiant arcane power swirls—almost bound and forged!" },
+  { id: "seed", phase: "worldtree", minXp: 10000, maxXp: 15000, icon: "🌱", name: "Seed of Nordrassil", lore: "Your forged Hearthstone anchors a glowing World Tree sprout." },
+  { id: "sapling", phase: "worldtree", minXp: 15000, maxXp: 25000, icon: "🌿", name: "Sapling of Ashenvale", lore: "Emerald leaves unfurl above the runed stone at its roots." },
+  { id: "bough", phase: "worldtree", minXp: 25000, maxXp: 40000, icon: "🌳", name: "Ancient Bough", lore: "Golden wisps gather around your widening canopy." },
+  { id: "crown", phase: "worldtree", minXp: 40000, maxXp: 60000, icon: "✨", name: "Crown of the World Tree", lore: "A towering sanctuary powered by your forged Hearthstone." }
 ];
 
 export function getRelicState(xp = 0) {
   const totalXp = Math.max(0, Number(xp) || 0);
 
-  if (totalXp < 6000) {
+  if (totalXp < 60000) {
     let idx = RELIC_STAGES.findIndex((s) => totalXp >= s.minXp && totalXp < s.maxXp);
     if (idx < 0) idx = 0;
     const st = RELIC_STAGES[idx];
@@ -22,7 +22,7 @@ export function getRelicState(xp = 0) {
     const pct = Math.min(100, Math.round((currentInStage / span) * 100));
     const phasePct = st.phase === "hearthstone"
       ? Math.min(100, Math.round((totalXp / 1000) * 100))
-      : Math.min(100, Math.round(((totalXp - 1000) / 5000) * 100));
+      : Math.min(100, Math.round(((totalXp - 10000) / 50000) * 100));
 
     return {
       ...st,
@@ -38,16 +38,16 @@ export function getRelicState(xp = 0) {
     };
   }
 
-  // Infinite World Tree Prestige Tiers (+2,000 XP per Astral Rank)
-  const extra = totalXp - 6000;
-  const astralRank = Math.floor(extra / 2000) + 1;
-  const currentInStage = extra % 2000;
-  const pct = Math.round((currentInStage / 2000) * 100);
+  // Infinite World Tree Prestige Tiers (+20,000 XP per Astral Rank)
+  const extra = totalXp - 60000;
+  const astralRank = Math.floor(extra / 20000) + 1;
+  const currentInStage = extra % 20000;
+  const pct = Math.round((currentInStage / 20000) * 100);
   return {
     id: "eternal",
     phase: "worldtree",
-    minXp: 6000 + (astralRank - 1) * 2000,
-    maxXp: 6000 + astralRank * 2000,
+    minXp: 60000 + (astralRank - 1) * 20000,
+    maxXp: 60000 + astralRank * 20000,
     icon: "🌟",
     name: `Eternal World Tree · Rank ${astralRank}`,
     lore: "Your Hearthstone blazes at the roots while starlight rings crown Nordrassil.",
@@ -55,8 +55,8 @@ export function getRelicState(xp = 0) {
     totalStages: 10,
     totalXp,
     currentInStage,
-    neededForStage: 2000,
-    xpToNext: 2000 - currentInStage,
+    neededForStage: 20000,
+    xpToNext: 20000 - currentInStage,
     pct,
     phasePct: 100,
     astralRank
