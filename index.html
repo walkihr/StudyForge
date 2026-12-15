@@ -38,7 +38,7 @@
         <button class="btn btn-secondary" id="nav-import-btn" data-i18n="navImport">Import / Merge JSON</button>
         <button class="btn btn-ghost sync-pill" id="nav-sync-btn" title="Cloud Sync">
           <span class="sync-dot offline" id="sync-dot"></span>
-          <span id="sync-label">Local</span>
+          <span id="sync-label">Connecting...</span>
         </button>
         <button class="btn btn-ghost lang-btn" id="lang-toggle-btn" title="Switch Language">EN / DE</button>
       </nav>
@@ -314,16 +314,19 @@
       <div id="sync-status-banner" class="preview-box"></div>
       <div id="sync-diag-box" class="muted" style="font-size:0.83rem; margin-bottom:12px;"></div>
 
+      <div id="sync-alert-box" class="error-box hidden" style="margin-bottom:12px;"></div>
+      <div id="sync-success-box" class="preview-box hidden" style="margin-bottom:12px; border-color:var(--green); background:var(--green-soft); color:#86efac;"></div>
+
       <form id="sync-auth-form" onsubmit="return false;">
         <div class="field">
           <label data-i18n="syncEmail">Email</label>
-          <input type="email" id="sync-email" placeholder="you@example.com" autocomplete="email" disabled />
+          <input type="email" id="sync-email" placeholder="you@example.com" autocomplete="username" />
         </div>
         <div class="field">
           <label data-i18n="syncPassword">Password</label>
-          <input type="password" id="sync-password" placeholder="••••••••" autocomplete="current-password" disabled />
+          <input type="password" id="sync-password" placeholder="••••••••" autocomplete="current-password" />
         </div>
-        <div class="row-gap">
+        <div class="row-gap mt-2">
           <button class="btn btn-primary" id="sync-signin-btn" type="button" data-i18n="syncSignIn">Sign In</button>
           <button class="btn btn-secondary" id="sync-signup-btn" type="button" data-i18n="syncSignUp">Create Account</button>
         </div>
@@ -333,9 +336,6 @@
         <button class="btn btn-primary" id="sync-now-btn" type="button" data-i18n="syncNow">Force Sync Now</button>
         <button class="btn btn-danger" id="sync-signout-btn" type="button" data-i18n="syncSignOut">Sign Out</button>
       </div>
-
-      <div id="sync-error-box" class="error-box hidden"></div>
-      <div id="sync-feedback-box" class="preview-box hidden"></div>
 
       <hr class="divider" />
       <div class="field">
