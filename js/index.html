@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>StudyForge — Interactive Learning Platform</title>
   <link rel="manifest" href="./manifest.json" />
-  <meta name="theme-color" content="#7c5cff" />
+  <meta name="theme-color" content="#c88a1e" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -17,17 +17,24 @@
 
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
+<body data-course-theme="azeroth">
   <header class="topbar">
     <div class="topbar-inner">
       <button class="brand" id="nav-home-btn" type="button">
-        <span class="brand-logo">⚡</span>
+        <span class="brand-logo">⚔️</span>
         <span class="brand-name" data-i18n="appTitle">StudyForge</span>
       </button>
 
       <nav class="nav-actions">
         <button class="btn btn-ghost" id="nav-courses-btn" data-i18n="navCourses">Courses</button>
         <button class="btn btn-ghost" id="nav-stats-btn" data-i18n="navStats">Analytics</button>
+        <button class="btn btn-ghost relic-pill" id="nav-relic-btn" type="button" title="Open Relic Forge (Hearthstone → World Tree)">
+          <span id="relic-pill-icon">🪨</span>
+          <span class="relic-pill-info">
+            <span id="relic-pill-name">Rough Runestone</span>
+            <span class="relic-mini-bar"><span class="relic-mini-fill" id="relic-pill-fill"></span></span>
+          </span>
+        </button>
         <button class="btn btn-secondary" id="nav-import-btn" data-i18n="navImport">Import / Merge JSON</button>
         <button class="btn btn-ghost sync-pill" id="nav-sync-btn" title="Cloud Sync">
           <span class="sync-dot offline" id="sync-dot"></span>
@@ -56,7 +63,7 @@
       <!-- Panel 1: Script Studio -->
       <div id="imp-panel-studio">
         <p class="muted" style="margin-top:0; font-size:0.88rem;">
-          Upload a PDF or text script of any length. Choose your slicing mode, chunk size, and AI depth so nothing gets skipped.
+          Upload a PDF or text script. Generate &amp; merge chapters <strong>automatically with an AI API key</strong> (zero copy-paste), or copy prompts manually.
         </p>
 
         <div class="row-gap">
@@ -71,7 +78,7 @@
           <label>Target Course</label>
           <div class="row-gap">
             <select id="studio-target-course" style="flex:1;"></select>
-            <input type="text" id="studio-new-title" placeholder="New course title (e.g. Marketing)" style="flex:1;" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore />
+            <input type="text" id="studio-new-title" placeholder="New course title (e.g. Marketing)" style="flex:1;" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
           </div>
         </div>
 
@@ -121,13 +128,52 @@
             <label style="margin:0;">Manual Chapter Ranges (one per line: <code>start-end: Title</code>)</label>
             <button class="btn btn-sm btn-secondary" id="studio-prefill-manual-btn" type="button">✨ Fill from Auto-Detect</button>
           </div>
-          <textarea id="studio-manual-ranges" rows="5" placeholder="1-18: Grundlagen der BWL&#10;19-33: Leistungserstellung &amp; Rentabilität&#10;34-47: Rechtsformen&#10;48-77: Unternehmensführung" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
+          <textarea id="studio-manual-ranges" rows="5" placeholder="1-18: Grundlagen der BWL&#10;19-33: Leistungserstellung &amp; Rentabilität&#10;34-47: Rechtsformen&#10;48-77: Unternehmensführung" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other"></textarea>
         </div>
 
         <div class="field">
           <label>Or paste script text directly:</label>
-          <textarea id="studio-raw-text" rows="4" placeholder="Paste lecture notes / script text here..." autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
+          <textarea id="studio-raw-text" rows="3" placeholder="Paste lecture notes / script text here..." autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other"></textarea>
         </div>
+
+        <details class="preview-box" id="studio-ai-details" style="margin-top:8px;">
+          <summary style="cursor:pointer; font-weight:700;">🤖 Auto-Generate API Settings (Skip Copy-Pasting — Stored Locally Only)</summary>
+          <div class="mt-2">
+            <div class="row-gap">
+              <div class="field" style="flex:1; min-width:200px;">
+                <label>AI Provider</label>
+                <select id="ai-provider">
+                  <option value="gemini">Google Gemini (Free via aistudio.google.com)</option>
+                  <option value="groq">Groq (Free Tier)</option>
+                  <option value="openrouter">OpenRouter (Free/Paid)</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="ollama">Local Ollama (Offline)</option>
+                </select>
+              </div>
+              <div class="field" style="flex:1; min-width:200px;">
+                <label>API Key (saved only in this browser)</label>
+                <div class="row-gap" style="flex-wrap:nowrap;">
+                  <input type="text" id="ai-api-key" class="masked-input" placeholder="Paste API key..." autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
+                  <button class="btn btn-sm btn-secondary" id="ai-key-toggle-btn" type="button" title="Show/Hide Key">👁</button>
+                </div>
+              </div>
+            </div>
+            <div class="row-gap">
+              <div class="field" style="flex:1; min-width:200px;">
+                <label>Model ID</label>
+                <div class="row-gap" style="flex-wrap:nowrap;">
+                  <input type="text" id="ai-model" placeholder="gemini-3.8-flash" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
+                  <button class="btn btn-sm btn-secondary" id="ai-detect-models-btn" type="button" title="Fetch available models">🔍 Detect</button>
+                </div>
+                <select id="ai-model-picker" class="hidden mt-1"></select>
+              </div>
+              <div class="field" style="flex:1; min-width:200px;" id="ai-baseurl-wrap">
+                <label>Endpoint URL</label>
+                <input type="text" id="ai-base-url" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
+              </div>
+            </div>
+          </div>
+        </details>
 
         <div id="studio-chunks-box" class="preview-box hidden">
           <div class="row-between">
@@ -141,10 +187,17 @@
             <select id="studio-chunk-select"></select>
           </div>
           <p class="muted" id="studio-chunk-preview" style="font-size:0.82rem; margin:0 0 10px;"></p>
+
           <div class="row-gap">
-            <button class="btn btn-primary" id="studio-copy-prompt-btn" type="button">📋 Copy Prompt + This Chapter</button>
-            <button class="btn btn-secondary" id="studio-goto-paste-btn" type="button">Paste AI Output Here →</button>
+            <button class="btn btn-primary" id="studio-ai-one-btn" type="button">⚡ Auto-Generate This Chapter</button>
+            <button class="btn btn-success" id="studio-ai-all-btn" type="button">🚀 Auto-Generate All Remaining</button>
+            <button class="btn btn-danger hidden" id="studio-ai-stop-btn" type="button">⏹ Stop</button>
           </div>
+          <div class="row-gap mt-2">
+            <button class="btn btn-secondary btn-sm" id="studio-copy-prompt-btn" type="button">📋 Copy Prompt (Manual)</button>
+            <button class="btn btn-ghost btn-sm" id="studio-goto-paste-btn" type="button">Paste AI Output →</button>
+          </div>
+          <div id="studio-ai-log" class="muted mt-2 hidden" style="font-size:0.84rem; max-height:130px; overflow-y:auto;"></div>
         </div>
         <div id="studio-error-box" class="error-box hidden"></div>
       </div>
@@ -159,7 +212,7 @@
           </label>
           <button class="btn btn-ghost" id="import-sample-btn" data-i18n="loadDemo">Load Demo Course</button>
         </div>
-        <textarea class="mt-2" id="import-textarea" rows="9" data-i18n-placeholder="pasteJsonPlaceholder" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
+        <textarea class="mt-2" id="import-textarea" rows="9" data-i18n-placeholder="pasteJsonPlaceholder" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other"></textarea>
         <div id="import-preview-box" class="preview-box hidden"></div>
         <div id="import-error-box" class="error-box hidden"></div>
         <div class="modal-footer">
@@ -167,6 +220,87 @@
           <button class="btn btn-primary hidden" id="apply-import-btn" data-i18n="applyImport">Confirm Import / Merge</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Customize Course Modal -->
+  <div class="modal-backdrop hidden" id="customize-course-modal">
+    <div class="modal card" style="max-width:560px;">
+      <div class="modal-header">
+        <h2>🎨 Customize Course</h2>
+        <button class="icon-btn" data-close-modal="customize-course-modal">✕</button>
+      </div>
+      <input type="hidden" id="cust-course-id" />
+      <div class="field">
+        <label>Course Name</label>
+        <input type="text" id="cust-title" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
+      </div>
+      <div class="field">
+        <label>Subtitle / Lecturer</label>
+        <input type="text" id="cust-subtitle" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
+      </div>
+      <div class="field">
+        <label>Icon / Emoji</label>
+        <div class="row-gap" style="margin-bottom:8px;" id="cust-emoji-row">
+          <button type="button" class="emoji-chip">⚔️</button>
+          <button type="button" class="emoji-chip">🛡️</button>
+          <button type="button" class="emoji-chip">📜</button>
+          <button type="button" class="emoji-chip">📘</button>
+          <button type="button" class="emoji-chip">📐</button>
+          <button type="button" class="emoji-chip">📊</button>
+          <button type="button" class="emoji-chip">🧠</button>
+          <button type="button" class="emoji-chip">💻</button>
+          <button type="button" class="emoji-chip">⚖️</button>
+          <button type="button" class="emoji-chip">📦</button>
+          <button type="button" class="emoji-chip">💰</button>
+          <button type="button" class="emoji-chip">∑</button>
+        </div>
+        <input type="text" id="cust-icon" maxlength="6" style="max-width:120px;" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
+      </div>
+      <div class="field">
+        <label>Accent Color</label>
+        <div class="swatch-row" id="cust-swatches">
+          <button type="button" class="swatch-btn" data-swatch="#c88a1e" style="background:#c88a1e;" title="Azeroth Gold"></button>
+          <button type="button" class="swatch-btn" data-swatch="#0070dd" style="background:#0070dd;" title="Alliance Blue"></button>
+          <button type="button" class="swatch-btn" data-swatch="#a335ee" style="background:#a335ee;" title="Epic Purple"></button>
+          <button type="button" class="swatch-btn" data-swatch="#16a34a" style="background:#16a34a;" title="Fel Green"></button>
+          <button type="button" class="swatch-btn" data-swatch="#ff8000" style="background:#ff8000;" title="Legendary Orange"></button>
+          <button type="button" class="swatch-btn" data-swatch="#e11d48" style="background:#e11d48;" title="Horde Crimson"></button>
+          <button type="button" class="swatch-btn" data-swatch="#0891b2" style="background:#0891b2;" title="Frost Mage"></button>
+          <input type="color" id="cust-color" value="#c88a1e" style="width:42px; height:30px; padding:2px; background:none; border:1px solid var(--border); border-radius:8px; cursor:pointer;" />
+        </div>
+      </div>
+      <div class="field">
+        <label>Course Atmosphere Theme</label>
+        <select id="cust-theme">
+          <option value="azeroth">⚔️ Azeroth (Bronze &amp; Obsidian — Default)</option>
+          <option value="aurora">✨ Arcane Aurora (Dalaran Violet &amp; Cyan)</option>
+          <option value="emerald">🌿 Emerald Dream (Deep Fel Forest)</option>
+          <option value="sunset">🔥 Silvermoon Ember (Crimson &amp; Amber)</option>
+          <option value="grid">📐 Ulduar Blueprint (Technical Grid)</option>
+          <option value="carbon">🪨 Blackrock Carbon (Minimal Dark)</option>
+        </select>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="customize-course-modal" type="button">Cancel</button>
+        <button class="btn btn-primary" id="cust-save-btn" type="button">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manage Chapters & Reset Course Modal -->
+  <div class="modal-backdrop hidden" id="manage-chapters-modal">
+    <div class="modal card" style="max-width:740px;">
+      <div class="modal-header">
+        <h2 id="manage-chapters-title">⚙️ Manage Chapters</h2>
+        <button class="icon-btn" data-close-modal="manage-chapters-modal">✕</button>
+      </div>
+      <p class="muted" style="margin-top:0; font-size:0.86rem;">
+        Rename chapters, learning path modules &amp; steps, reorder items, move chapters across courses, or reset course progress.
+      </p>
+      <div id="manage-chapters-body"></div>
+      <hr class="divider" />
+      <div id="manage-reset-box"></div>
     </div>
   </div>
 
@@ -180,20 +314,20 @@
       <div id="sync-status-banner" class="preview-box"></div>
       <div id="sync-diag-box" class="muted" style="font-size:0.83rem; margin-bottom:12px;"></div>
 
-      <div id="sync-auth-form">
+      <form id="sync-auth-form" onsubmit="return false;">
         <div class="field">
           <label data-i18n="syncEmail">Email</label>
-          <input type="email" id="sync-email" placeholder="you@example.com" />
+          <input type="email" id="sync-email" placeholder="you@example.com" autocomplete="email" disabled />
         </div>
         <div class="field">
           <label data-i18n="syncPassword">Password</label>
-          <input type="password" id="sync-password" placeholder="••••••••" />
+          <input type="password" id="sync-password" placeholder="••••••••" autocomplete="current-password" disabled />
         </div>
         <div class="row-gap">
           <button class="btn btn-primary" id="sync-signin-btn" type="button" data-i18n="syncSignIn">Sign In</button>
           <button class="btn btn-secondary" id="sync-signup-btn" type="button" data-i18n="syncSignUp">Create Account</button>
         </div>
-      </div>
+      </form>
 
       <div id="sync-connected-actions" class="row-gap hidden">
         <button class="btn btn-primary" id="sync-now-btn" type="button" data-i18n="syncNow">Force Sync Now</button>
@@ -206,7 +340,7 @@
       <hr class="divider" />
       <div class="field">
         <label data-i18n="syncConfigLabel">Firebase Config JSON (optional if set in js/firebase-config.js)</label>
-        <textarea id="sync-config-input" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
+        <textarea id="sync-config-input" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other"></textarea>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" id="save-firebase-config-btn" type="button" data-i18n="saveConfig">Save Config &amp; Connect</button>
@@ -214,6 +348,7 @@
     </div>
   </div>
 
+  <div id="xp-toast" class="xp-toast hidden"></div>
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>
