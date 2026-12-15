@@ -42,7 +42,7 @@ let studioCopiedSet = new Set();
 let aiAbortController = null;
 let editingTopicId = null;
 let editingNodeId = null;
-let editingStepKey = null; // `${nodeId}:${stepIdx}`
+let editingStepKey = null;
 let toastTimer = null;
 
 function applyStaticI18n() {
@@ -57,12 +57,17 @@ function applyStaticI18n() {
 }
 
 function updateSyncBadge() {
-  const { user, diag } = getSyncStatus();
+  const { user, isAuthChecked, diag } = getSyncStatus();
   const dot = document.getElementById("sync-dot");
   const label = document.getElementById("sync-label");
+  if (!dot || !label) return;
+
   if (user) {
-    dot.className = diag.lastError ? "sync-dot offline" : "sync-dot online";
+    dot.className = diag?.lastError ? "sync-dot offline" : "sync-dot online";
     label.textContent = user.email.split("@")[0];
+  } else if (!isAuthChecked) {
+    dot.className = "sync-dot offline";
+    label.textContent = "Connecting...";
   } else {
     dot.className = "sync-dot offline";
     label.textContent = "Local";
@@ -460,12 +465,6 @@ function openModal(id) {
 
 function closeModal(id) {
   document.getElementById(id)?.classList.add("hidden");
-  if (id === "sync-modal") {
-    const emailEl = document.getElementById("sync-email");
-    const pwEl = document.getElementById("sync-password");
-    if (emailEl) emailEl.disabled = true;
-    if (pwEl) pwEl.disabled = true;
-  }
 }
 
 function refreshStudioCourses(selectCourseId = null) {
@@ -657,39 +656,38 @@ async function runDirectAiGeneration(indicesToRun) {
 
 function refreshSyncModal() {
   const lang = store.progress.lang;
-  const { user, diag } = getSyncStatus();
+  const { user, isAuthChecked, diag } = getSyncStatus();
   const banner = document.getElementById("sync-status-banner");
   const diagBox = document.getElementById("sync-diag-box");
   const authForm = document.getElementById("sync-auth-form");
   const connected = document.getElementById("sync-connected-actions");
   const cfgInput = document.getElementById("sync-config-input");
-  const emailEl = document.getElementById("sync-email");
-  const pwEl = document.getElementById("sync-password");
-  const modalVisible = !document.getElementById("sync-modal")?.classList.contains("hidden");
+  const alertBox = document.getElementById("sync-alert-box");
+  const successBox = document.getElementById("sync-success-box");
+
+  if (alertBox) alertBox.classList.add("hidden");
+  if (successBox) successBox.classList.add("hidden");
 
   const existingCfg = getSavedFirebaseConfig();
   if (existingCfg && cfgInput && !cfgInput.value) cfgInput.value = JSON.stringify(existingCfg, null, 2);
 
   const localCount = Object.keys(store.courses).length;
-  const cloudCount = diag.cloudCourseIds.length;
-  const lastTime = diag.lastSyncAt ? new Date(diag.lastSyncAt).toLocaleTimeString() : "—";
-
-  if (emailEl) emailEl.disabled = !modalVisible || !!user;
-  if (pwEl) pwEl.disabled = !modalVisible || !!user;
+  const cloudCount = diag?.cloudCourseIds?.length || 0;
+  const lastTime = diag?.lastSyncAt ? new Date(diag.lastSyncAt).toLocaleTimeString() : "—";
 
   if (user) {
     banner.textContent = t(lang, "syncConnected", { email: user.email });
     if (diagBox) {
       diagBox.innerHTML = `Local courses: <strong>${localCount}</strong> · Cloud courses: <strong>${cloudCount}</strong> · Last sync: ${lastTime}` +
-        (diag.lastError ? `<div class="error-box mt-1">${diag.lastError}</div>` : "");
+        (diag?.lastError ? `<div class="error-box mt-1">${escapeHtml(diag.lastError)}</div>` : "");
     }
     authForm.classList.add("hidden");
     connected.classList.remove("hidden");
   } else {
-    banner.textContent = t(lang, "syncOffline");
+    banner.textContent = isAuthChecked ? t(lang, "syncOffline") : "Connecting to Firebase...";
     if (diagBox) {
       diagBox.innerHTML = `Local courses: ${localCount}` +
-        (diag.lastError ? `<div class="error-box mt-1">${diag.lastError}</div>` : "");
+        (diag?.lastError ? `<div class="error-box mt-1">${escapeHtml(diag.lastError)}</div>` : "");
     }
     authForm.classList.remove("hidden");
     connected.classList.add("hidden");
@@ -975,12 +973,13 @@ function wireEvents() {
     closeModal("import-modal");
   });
 
-  // Sync Modal
-  const syncErr = document.getElementById("sync-error-box");
-  const syncFb = document.getElementById("sync-feedback-box");
+  // Sync Modal (Inline Alert Box above inputs)
   const runSyncAction = async (btn, busyLabel, fn, successMsg = null) => {
-    syncErr?.classList.add("hidden");
-    syncFb?.classList.add("hidden");
+    const alertBox = document.getElementById("sync-alert-box");
+    const successBox = document.getElementById("sync-feedback-box");
+    if (alertBox) alertBox.classList.add("hidden");
+    if (successBox) successBox.classList.add("hidden");
+
     const orig = btn ? btn.textContent : "";
     if (btn) {
       btn.disabled = true;
@@ -990,14 +989,15 @@ function wireEvents() {
       await fn();
       refreshSyncModal();
       updateSyncBadge();
-      if (successMsg && syncFb) {
-        syncFb.textContent = successMsg;
-        syncFb.classList.remove("hidden");
+      if (successMsg && successBox) {
+        successBox.textContent = successMsg;
+        successBox.classList.remove("hidden");
       }
     } catch (err) {
-      if (syncErr) {
-        syncErr.textContent = err.message || String(err);
-        syncErr.classList.remove("hidden");
+      console.warn("Sync action warning:", err);
+      if (alertBox) {
+        alertBox.textContent = err.message || String(err);
+        alertBox.classList.remove("hidden");
       }
     } finally {
       if (btn) {
@@ -1007,28 +1007,44 @@ function wireEvents() {
     }
   };
 
-  document.getElementById("sync-signin-btn")?.addEventListener("click", (e) => {
+  const submitSignIn = (btn) => {
     const email = document.getElementById("sync-email")?.value.trim() || "";
     const pw = document.getElementById("sync-password")?.value || "";
-    runSyncAction(e.currentTarget, "Signing in...", () => signInEmail(email, pw));
-  });
-  document.getElementById("sync-signup-btn")?.addEventListener("click", (e) => {
+    runSyncAction(btn, "Signing in...", () => signInEmail(email, pw));
+  };
+
+  const submitSignUp = (btn) => {
     const email = document.getElementById("sync-email")?.value.trim() || "";
     const pw = document.getElementById("sync-password")?.value || "";
-    runSyncAction(e.currentTarget, "Creating...", () => signUpEmail(email, pw));
-  });
-  document.getElementById("sync-signout-btn")?.addEventListener("click", (e) => {
-    runSyncAction(e.currentTarget, "Signing out...", signOutUser);
-  });
-  document.getElementById("sync-now-btn")?.addEventListener("click", (e) => {
-    runSyncAction(e.currentTarget, "Syncing...", async () => {
-      const res = await store.forcePushAll();
-      if (syncFb) {
-        syncFb.textContent = `✓ Synced ${res.localCount} course(s) & all progress with cloud.`;
-        syncFb.classList.remove("hidden");
+    runSyncAction(btn, "Creating...", () => signUpEmail(email, pw));
+  };
+
+  document.getElementById("sync-signin-btn")?.addEventListener("click", (e) => submitSignIn(e.currentTarget));
+  document.getElementById("sync-signup-btn")?.addEventListener("click", (e) => submitSignUp(e.currentTarget));
+
+  ["sync-email", "sync-password"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        submitSignIn(document.getElementById("sync-signin-btn"));
       }
     });
   });
+
+  document.getElementById("sync-signout-btn")?.addEventListener("click", (e) => {
+    runSyncAction(e.currentTarget, "Signing out...", signOutUser);
+  });
+
+  document.getElementById("sync-now-btn")?.addEventListener("click", (e) => {
+    runSyncAction(e.currentTarget, "Syncing...", async () => {
+      const res = await store.forcePushAll();
+      const successBox = document.getElementById("sync-feedback-box");
+      if (successBox) {
+        successBox.textContent = `✓ Synced ${res.localCount} course(s) & all progress with cloud.`;
+        successBox.classList.remove("hidden");
+      }
+    });
+  });
+
   document.getElementById("save-firebase-config-btn")?.addEventListener("click", (e) => {
     runSyncAction(e.currentTarget, "Connecting...", async () => {
       const cfg = parseLooseFirebaseConfig(document.getElementById("sync-config-input")?.value || "");
@@ -1066,7 +1082,7 @@ async function bootstrap() {
       }
     });
   } catch (err) {
-    console.warn("Cloud init failed, continuing locally:", err);
+    console.warn("Cloud init warning, continuing locally:", err);
   }
   renderApp();
 }
