@@ -1067,6 +1067,10 @@ async function bootstrap() {
       updateRelicHud(store.lastXpEvent);
       return;
     }
+    if (reason === "course-content" && store.ui.view === "course") {
+      updateSyncBadge();
+      return;
+    }
     if (reason === "cloud" && store.ui.view === "course") {
       updateSyncBadge();
       updateRelicHud(null);

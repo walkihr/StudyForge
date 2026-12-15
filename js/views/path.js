@@ -16,12 +16,19 @@ export function renderPathView(container, courseObj, store) {
   const lang = store.progress.lang;
   const cid = courseObj.course.id;
   let minRarity = "all";
+  let pathScrollY = 0;
+
+  function exitLesson() {
+    store.ui.activeNodeId = null;
+    drawMap();
+    window.scrollTo(0, pathScrollY);
+  }
 
   function drawMap() {
     if (store.ui.activeNodeId) {
       const node = (courseObj.learningPath || []).find((n) => n.id === store.ui.activeNodeId);
       if (node) {
-        renderLessonPlayer(container, courseObj, node, store, lang, drawMap);
+        renderLessonPlayer(container, courseObj, node, store, lang, exitLesson);
         return;
       }
       store.ui.activeNodeId = null;
@@ -147,6 +154,7 @@ export function renderPathView(container, courseObj, store) {
 
     container.querySelectorAll("[data-node-id]").forEach((el) => {
       el.addEventListener("click", () => {
+        pathScrollY = window.scrollY;
         store.ui.activeNodeId = el.dataset.nodeId;
         drawMap();
       });
@@ -158,7 +166,8 @@ export function renderPathView(container, courseObj, store) {
 
 function renderLessonPlayer(container, courseObj, node, store, lang, onExit) {
   const cid = courseObj.course.id;
-  const steps = node.steps || [];
+  let steps = node.steps || [];
+  let editingStep = false;
 
   const createQueueEntry = (stepIndex, isRetry = false) => {
     const s = steps[stepIndex];
@@ -239,16 +248,23 @@ function renderLessonPlayer(container, courseObj, node, store, lang, onExit) {
         <div class="step-segments">${segmentsHtml}</div>
         <div class="card lesson-card ${cardKindClass} ${cardRarityCls}">
           <div class="row-between" style="margin-bottom:10px;">
-            <div class="rarity-bar">${rarityControlsHtml}</div>
+            <div class="row-gap">
+              <div class="rarity-bar">${rarityControlsHtml}</div>
+              ${editingStep ? "" : `<button class="btn btn-secondary btn-sm" id="edit-step-btn" type="button">✏️ Edit step</button>`}
+            </div>
             <span class="badge" title="${relic.lore}">${relic.icon} ${relic.name} (${relic.pct}%)</span>
           </div>
-          ${bodyHtml}
+          ${editingStep ? renderLessonStepEditor(step) : bodyHtml}
           <div class="row-between mt-3">
             <div class="row-gap">
-              ${qIdx > 0 ? `<button class="btn btn-secondary btn-sm" id="lesson-prev-btn">← Back</button>` : ""}
+              ${editingStep
+                ? `<button class="btn btn-secondary" id="cancel-step-edit-btn" type="button">Cancel</button>
+                   <button class="btn btn-primary" id="save-step-edit-btn" type="button">Save changes</button>`
+                : `${qIdx > 0 ? `<button class="btn btn-secondary btn-sm" id="lesson-prev-btn">← Back</button>` : ""}
               <span class="badge badge-green">${t(lang, "noLivesBadge")}</span>
+              `}
             </div>
-            ${canAdvance
+            ${editingStep ? "" : canAdvance
               ? `<button class="btn btn-primary" id="lesson-next-btn">${isLast ? t(lang, "finishNode", { xp: node.xp || 50 }) : t(lang, "nextStep")} →</button>`
               : `<button class="btn btn-primary" id="lesson-check-btn">${t(lang, "checkAnswer")}</button>`
             }
@@ -268,6 +284,92 @@ function renderLessonPlayer(container, courseObj, node, store, lang, onExit) {
         store.setItemRarity(cid, node, btn.dataset.setNodeRarity);
         draw();
       });
+    });
+
+    container.querySelector("#edit-step-btn")?.addEventListener("click", () => {
+      editingStep = true;
+      draw();
+    });
+
+    container.querySelector("#cancel-step-edit-btn")?.addEventListener("click", () => {
+      editingStep = false;
+      draw();
+    });
+
+    container.querySelector("#save-step-edit-btn")?.addEventListener("click", () => {
+      const getValue = (name) => container.querySelector(`[name="${name}"]`)?.value ?? "";
+      const updatedStep = { ...step };
+      const errorBox = container.querySelector("#lesson-edit-error");
+      const showError = (message) => {
+        errorBox.textContent = message;
+        errorBox.classList.remove("hidden");
+      };
+
+      if (step.type === "concept" || step.type === "interactive_reveal") {
+        updatedStep.title = getValue("title").trim();
+        updatedStep.body = getValue("body");
+        if (!updatedStep.title || !updatedStep.body.trim()) {
+          showError("Add a title and lesson text before saving.");
+          return;
+        }
+        if (step.type === "interactive_reveal") {
+          updatedStep.revealLabel = getValue("revealLabel").trim();
+          updatedStep.revealBody = getValue("revealBody");
+          if (!updatedStep.revealLabel || !updatedStep.revealBody.trim()) {
+            showError("Add the reveal button label and answer before saving.");
+            return;
+          }
+        }
+      } else if (step.type === "check") {
+        updatedStep.prompt = getValue("prompt").trim();
+        updatedStep.explanation = getValue("explanation");
+        if (!updatedStep.prompt) {
+          showError("Add a question before saving.");
+          return;
+        }
+
+        if (step.questionType === "numeric") {
+          const answerValue = getValue("correctAnswer").trim();
+          const toleranceValue = getValue("tolerance").trim();
+          const answer = Number(answerValue);
+          const tolerance = Number(toleranceValue);
+          if (!answerValue || !toleranceValue || !Number.isFinite(answer) || !Number.isFinite(tolerance) || tolerance < 0) {
+            showError("Enter a valid numeric answer and a non-negative tolerance.");
+            return;
+          }
+          updatedStep.correctAnswer = answer;
+          updatedStep.tolerance = tolerance;
+        } else {
+          const options = getValue("options").split("\n").map((option) => option.trim()).filter(Boolean);
+          const answerIndices = getValue("answerIndices")
+            .split(",")
+            .map((index) => index.trim())
+            .filter(Boolean)
+            .map(Number);
+          if (options.length < 2 || answerIndices.length === 0 ||
+              answerIndices.some((index) => !Number.isInteger(index) || index < 0 || index >= options.length) ||
+              new Set(answerIndices).size !== answerIndices.length ||
+              (step.questionType !== "multi" && answerIndices.length !== 1)) {
+            showError("Add at least two choices and valid correct choice index(es), starting at 0.");
+            return;
+          }
+          updatedStep.options = options;
+          if (step.questionType === "multi") updatedStep.correctIndices = answerIndices;
+          else updatedStep.correctIndex = answerIndices[0];
+        }
+      }
+
+      if (!store.updateLessonStep(cid, node.id, entry.stepIndex, updatedStep)) {
+        showError("This lesson step could not be found. Close the lesson and try again.");
+        return;
+      }
+
+      Object.assign(courseObj, store.courses[cid]);
+      node = courseObj.learningPath.find((item) => item.id === node.id);
+      steps = node.steps || [];
+      queue[qIdx] = createQueueEntry(entry.stepIndex, entry.isRetry);
+      editingStep = false;
+      draw();
     });
 
     container.querySelector("#lesson-prev-btn")?.addEventListener("click", () => {
@@ -314,8 +416,8 @@ function renderLessonPlayer(container, courseObj, node, store, lang, onExit) {
 
     container.querySelector("#lesson-next-btn")?.addEventListener("click", () => {
       if (isLast) {
-        store.completePathNode(cid, node.id, node.xp || 50);
         store.ui.activeNodeId = null;
+        store.completePathNode(cid, node.id, node.xp || 50);
         onExit();
       } else {
         qIdx += 1;
@@ -339,6 +441,54 @@ function evaluateCheck(step, selectedIndices, numericVal) {
     return expected === actual;
   }
   return selectedIndices.has(step.correctIndex);
+}
+
+function renderLessonStepEditor(step) {
+  const textField = (name, label, value, rows = 3) => `
+    <label class="field">
+      <span>${label}</span>
+      <textarea name="${name}" rows="${rows}">${escapeHtml(value || "")}</textarea>
+    </label>`;
+  const inputField = (name, label, value, type = "text", hint = "") => `
+    <label class="field">
+      <span>${label}</span>
+      <input name="${name}" type="${type}" value="${escapeHtml(String(value ?? ""))}" ${type === "number" ? 'step="any"' : ""} />
+      ${hint ? `<span class="muted" style="font-size:0.78rem;">${hint}</span>` : ""}
+    </label>`;
+  let fields = "";
+
+  if (step.type === "concept" || step.type === "interactive_reveal") {
+    fields = inputField("title", "Step title", step.title) +
+      textField("body", "Lesson text (Markdown supported)", step.body, 8);
+    if (step.type === "interactive_reveal") {
+      fields += inputField("revealLabel", "Reveal button label", step.revealLabel) +
+        textField("revealBody", "Revealed answer (Markdown supported)", step.revealBody, 6);
+    }
+  } else if (step.type === "check") {
+    fields = textField("prompt", "Question (Markdown supported)", step.prompt, 5) +
+      textField("explanation", "Answer explanation (Markdown supported)", step.explanation, 5);
+    if (step.questionType === "numeric") {
+      fields += inputField("correctAnswer", "Correct numeric answer", step.correctAnswer, "number") +
+        inputField("tolerance", "Accepted tolerance", step.tolerance ?? 0.01, "number");
+    } else {
+      fields += textField("options", "Answer choices (one per line)", (step.options || []).join("\n"), 6) +
+        inputField(
+          "answerIndices",
+          step.questionType === "multi" ? "Correct choice indexes" : "Correct choice index",
+          step.questionType === "multi" ? (step.correctIndices || []).join(", ") : step.correctIndex,
+          "text",
+          "Indexes start at 0; separate multiple correct indexes with commas."
+        );
+    }
+  }
+
+  return `
+    <div class="lesson-editor">
+      <p class="muted">Changes save to this course and sync with your account. Markdown and math notation are supported.</p>
+      ${fields}
+      <div id="lesson-edit-error" class="error-box hidden" role="alert"></div>
+    </div>
+  `;
 }
 
 function renderCheckStep(step, entry, lang) {

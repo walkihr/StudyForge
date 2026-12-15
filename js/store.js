@@ -407,7 +407,7 @@ class Store {
     this.touchProgress(true, true, false);
   }
 
-  upsertCourse(courseObj) {
+  upsertCourse(courseObj, reason = "user") {
     const id = courseObj.course.id;
     if (this.progress.deletedCourses?.[id]) {
       delete this.progress.deletedCourses[id];
@@ -415,7 +415,7 @@ class Store {
     this.courses[id] = courseObj;
     this.saveLocal();
     pushCourseCloud(courseObj).catch(console.warn);
-    this.emit("user");
+    this.emit(reason);
   }
 
   updateCourseMeta(courseId, metaPatch) {
@@ -488,6 +488,44 @@ class Store {
       return { ...n, steps };
     });
     this.upsertCourse({ ...c, learningPath, updatedAt: Date.now() });
+  }
+
+  updateLessonStep(courseId, nodeId, stepIdx, updatedStep) {
+    const c = this.courses[courseId];
+    const node = c?.learningPath?.find((item) => item.id === nodeId);
+    if (!node?.steps?.[stepIdx]) return false;
+
+    const learningPath = c.learningPath.map((item) => {
+      if (item.id !== nodeId) return item;
+      const steps = item.steps.map((step, index) =>
+        index === stepIdx ? { ...step, ...updatedStep } : step
+      );
+      return { ...item, steps };
+    });
+    this.upsertCourse({ ...c, learningPath, updatedAt: Date.now() }, "course-content");
+    return true;
+  }
+
+  updateFlashcard(courseId, cardId, updatedCard) {
+    const c = this.courses[courseId];
+    if (!c?.flashcards?.some((card) => card.id === cardId)) return false;
+
+    const flashcards = c.flashcards.map((card) =>
+      card.id === cardId ? { ...card, ...updatedCard } : card
+    );
+    this.upsertCourse({ ...c, flashcards, updatedAt: Date.now() }, "course-content");
+    return true;
+  }
+
+  setFlashcardIgnored(courseId, cardId, ignored) {
+    const c = this.courses[courseId];
+    if (!c?.flashcards?.some((card) => card.id === cardId)) return false;
+
+    const flashcards = c.flashcards.map((card) =>
+      card.id === cardId ? { ...card, ignored: !!ignored } : card
+    );
+    this.upsertCourse({ ...c, flashcards, updatedAt: Date.now() }, "course-content");
+    return true;
   }
 
   deletePathNode(courseId, nodeId) {
