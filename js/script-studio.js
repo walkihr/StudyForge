@@ -1,6 +1,7 @@
 /**
  * Client-side line-preserving PDF/Text extraction, automatic & manual
- * chapter/page-range slicing, and deep deterministic AI prompt generation.
+ * chapter/page-range slicing, and deep deterministic AI prompt generation
+ * with Mermaid diagram support.
  */
 
 const PDFJS_VER = "6.5.438";
@@ -107,7 +108,6 @@ function detectChapterHeading(rawLine, splitMode) {
     return md[2].trim();
   }
 
-  // Ignore LaTeX book running page headers like "1.3 Mengenoperationen 29" or "2.2 Binäre Relationen 73"
   if (/\s+\d{1,3}$/.test(line)) return null;
 
   const numMatch = splitMode === "top"
@@ -390,6 +390,7 @@ export function buildChunkPrompt({
       "PEDAGOGY & DEPTH REQUIREMENTS (Kinnu Cards + Duolingo Path + Anki Flashcards):",
       "- NO-SUBTRACTION RULE: Never omit or skip definitions, theorems, proofs' key ideas, nuances, or examples from the excerpt. If you add extra intuition or worked examples not in the text, mark them explicitly with '> **[KI-Zusatz]:** ...'.",
       "- LEARNING PATH: Create 1-3 focused nodes; each node MUST have 6-10 small, punchy steps (max 2 short sentences or nested '- ' / '  - ' bullets or a Markdown table per card).",
+      "- VISUAL DIAGRAMS: Whenever a concept is a process, flow, hierarchy, matrix, cycle, or graph/relation, include a clean fenced mermaid diagram (e.g. flowchart LR, flowchart TD, mindmap) inside the step body or flashcard back! Wrap node labels with special characters/spaces in double quotes like A[\"Schritt (1)\"] --> B[\"Ergebnis\"].",
       "- STRICT CLUSTERING & PAIRING: Teach ONE concept or ONE formula per card and pair it with its worked example right on that card (or the very next card)—never dump all formulas on one card and examples later! Never quiz on material not yet taught.",
       "- SPRINKLE QUIZZES THROUGHOUT: Alternate 1-2 teaching steps with a 'check' quiz step throughout the node (3-4 checks per node).",
       "- FORMULA VARIABLE RULE: Whenever a formula appears in Learning Path OR Karteikarten, briefly define EVERY variable right below it.",
@@ -400,7 +401,7 @@ export function buildChunkPrompt({
     balanced: [
       "DEPTH REQUIREMENT (BALANCED):",
       "- Never omit core facts; mark any AI additions with '> **[KI-Zusatz]:** ...'.",
-      "- Learning Path: 1-2 nodes (5-7 small scannable steps each), pair each formula with its example and define all variables, sprinkle 'check' steps. Flashcards: 6-10 cards. Exam Questions: 4-5 Klausurfragen."
+      "- Learning Path: 1-2 nodes (5-7 small scannable steps each), pair each formula with its example and define all variables, sprinkle 'check' steps, add concise mermaid diagrams for processes/hierarchies. Flashcards: 6-10 cards. Exam Questions: 4-5 Klausurfragen."
     ].join("\n"),
     compact: [
       "DEPTH REQUIREMENT (COMPACT):",
@@ -412,7 +413,7 @@ export function buildChunkPrompt({
     full: "Generate topics, learningPath, flashcards, formulas, and examQuestions for this chapter.",
     exam: "Generate ONLY examQuestions (6-10 deep Klausurfragen covering mcq, multi, numeric, open). Set learningPath: [], flashcards: [], formulas: []. Reuse existing topicIds or add a topics entry if needed.",
     cards_formulas: "Generate ONLY flashcards and formulas (plus topics if new) with all formula variables defined. Set learningPath: [] and examQuestions: [].",
-    path: "Generate ONLY topics and learningPath nodes (6-10 small Kinnu-style steps per node, formula+example paired, variables defined, quizzes sprinkled throughout). Set flashcards: [], formulas: [], examQuestions: []."
+    path: "Generate ONLY topics and learningPath nodes (6-10 small Kinnu-style steps per node, formula+example paired, variables defined, mermaid diagrams for visual flows, quizzes sprinkled throughout). Set flashcards: [], formulas: [], examQuestions: []."
   }[mode] || "Generate all sections.";
 
   return `You are a thorough university-level educational content compiler. Convert the chapter excerpt below ("${chunkTitle || `Part ${chunkIndex + 1}`}", chunk ${chunkIndex + 1} of ${totalChunks}) into a single valid JSON object matching StudyForge Schema v1.0.
@@ -422,7 +423,7 @@ ${depthDirectives}
 STRICT OUTPUT RULES:
 1. ALWAYS wrap the entire output inside a single \`\`\`json ... \`\`\` code block with NO commentary before or after.
 2. Escape every LaTeX backslash inside JSON strings (e.g. "\\\\frac{a}{b}", "\\\\beta", "\\\\sum"). Never leave raw line breaks inside string values (use \\n).
-3. Use $...$ for inline math and $$...$$ for block math. Use Markdown tables ('| A | B |') and multi-level bullets ('- item\\n  - subitem') where helpful.
+3. Use $...$ for inline math and $$...$$ for block math. Use Markdown tables ('| A | B |'), multi-level bullets ('- item\\n  - subitem'), and fenced \`\`\`mermaid diagrams where helpful.
 4. LATEX PDF CLEANUP: If the excerpt has PDF extraction artifacts (e.g. '6∈' means '\\notin', missing overlines in complements mean '\\overline{M}', split lines like 'x\\n2' mean 'x^2', stacked numbers mean fractions/binomials), reconstruct clean valid LaTeX mathematically.
 5. For numeric questions, verify your math carefully so correctAnswer matches modelSolution.
 6. Keep course.id EXACTLY: "${courseId}".
@@ -437,12 +438,12 @@ ${existingTopicsText}
 JSON SCHEMA:
 {
   "schemaVersion": "1.0",
-  "course": { "id": "${courseId}", "title": "${courseTitle.replaceAll('"', '\\"')}", "subtitle": "", "icon": "📘", "accentColor": "#7c5cff", "language": "de" },
+  "course": { "id": "${courseId}", "title": "${courseTitle.replaceAll('"', '\\"')}", "subtitle": "", "icon": "📘", "accentColor": "#c88a1e", "language": "de" },
   "topics": [{ "id": "${chunkPrefix}-t1", "order": ${orderStart}, "title": "...", "description": "..." }],
   "learningPath": [{
     "id": "lp-${chunkPrefix}-01", "topicId": "${chunkPrefix}-t1", "order": ${orderStart}, "title": "...", "estimatedMinutes": 7, "xp": 75,
     "steps": [
-      { "type": "concept", "title": "...", "body": "Small card: short text / nested bullets / table / formula + variable definitions + example" },
+      { "type": "concept", "title": "...", "body": "Small card: short text / nested bullets / table / mermaid diagram / formula + variable definitions + example" },
       { "type": "check", "questionType": "mcq | multi | numeric", "prompt": "...", "options": ["..."], "correctIndex": 2, "correctIndices": [0,2], "correctAnswer": 0.5, "tolerance": 0.01, "explanation": "..." },
       { "type": "interactive_reveal", "title": "...", "body": "...", "revealLabel": "Intuition aufdecken", "revealBody": "..." },
       { "type": "check", "questionType": "mcq | multi | numeric", "prompt": "...", "options": ["..."], "correctIndex": 1, "explanation": "..." }
