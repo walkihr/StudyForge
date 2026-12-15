@@ -1,5 +1,5 @@
 import { t } from "../i18n.js";
-import { renderRichText, typesetMath } from "../render.js";
+import { renderRichText, typesetMath, escapeHtml } from "../render.js";
 import { formatNextInterval, getCardMaturity } from "../srs.js";
 
 export function renderFlashcardsView(container, courseObj, store) {
@@ -9,18 +9,20 @@ export function renderFlashcardsView(container, courseObj, store) {
 
   let topicFilter = "all";
   let modeFilter = "due"; // "due" | "all"
+  let klausurOnly = false;
   let flipped = false;
   let showHint = false;
   let sessionQueue = [];
   let keyHandler = null;
 
-  const getCardStates = () => store.progress.flashcards[cid] || {};
+  const getCardStates = () => store.progress.flashcards?.[cid] || {};
 
   function rebuildQueue() {
     const now = Date.now();
     const cardStates = getCardStates();
     sessionQueue = allCards.filter((c) => {
       if (topicFilter !== "all" && c.topicId !== topicFilter) return false;
+      if (klausurOnly && !store.isKlausurRelevant(cid, c)) return false;
       if (modeFilter === "due") {
         const st = cardStates[c.id];
         return !st || (st.due || 0) <= now;
@@ -45,7 +47,6 @@ export function renderFlashcardsView(container, courseObj, store) {
     flipped = false;
     showHint = false;
 
-    // Move past current card; Anki-style: "Again" (1) re-queues card to back of current session
     sessionQueue.shift();
     if (rating === 1) {
       sessionQueue.push(card);
@@ -62,13 +63,15 @@ export function renderFlashcardsView(container, courseObj, store) {
     for (const c of allCards) {
       counts[getCardMaturity(cardStates[c.id])] += 1;
     }
+    const klausurCount = allCards.filter((c) => store.isKlausurRelevant(cid, c)).length;
 
     const topicOptions = (courseObj.topics || [])
-      .map((tp) => `<option value="${tp.id}" ${topicFilter === tp.id ? "selected" : ""}>${tp.title}</option>`)
+      .map((tp) => `<option value="${escapeHtml(tp.id)}" ${topicFilter === tp.id ? "selected" : ""}>${escapeHtml(tp.title)}</option>`)
       .join("");
 
     const card = sessionQueue[0];
     const cardState = card ? cardStates[card.id] : null;
+    const isHot = card ? store.isKlausurRelevant(cid, card) : false;
 
     const stageHtml = !card
       ? `<div class="card mt-3" style="text-align:center; padding:36px;">
@@ -83,12 +86,15 @@ export function renderFlashcardsView(container, courseObj, store) {
         <div class="flashcard-stage">
           <div class="row-between muted" style="font-size:0.84rem; margin-bottom:8px;">
             <span>Remaining in queue: <strong>${sessionQueue.length}</strong></span>
-            <span>${(card.tags || []).map((tg) => `#${tg}`).join(" ")}</span>
+            <div class="row-gap">
+              <span>${(card.tags || []).map((tg) => `#${escapeHtml(tg)}`).join(" ")}</span>
+              <button class="star-btn ${isHot ? "active" : ""}" id="fc-star-btn">${isHot ? "⭐ Klausurrelevant" : "☆ Klausurrelevant"}</button>
+            </div>
           </div>
           <div class="card flashcard-box" id="fc-card-face">
             <div style="width:100%;" class="lesson-body">
               <div>${renderRichText(card.front)}</div>
-              ${!flipped && showHint && card.hint ? `<p class="muted mt-2">💡 ${card.hint}</p>` : ""}
+              ${!flipped && showHint && card.hint ? `<p class="muted mt-2">💡 ${escapeHtml(card.hint)}</p>` : ""}
               ${flipped ? `<hr class="divider" /><div>${renderRichText(card.back)}</div>` : ""}
             </div>
           </div>
@@ -128,6 +134,7 @@ export function renderFlashcardsView(container, courseObj, store) {
               <option value="all">${t(lang, "allTopics")}</option>
               ${topicOptions}
             </select>
+            <button class="btn btn-sm ${klausurOnly ? "btn-amber" : "btn-secondary"}" id="fc-klausur-toggle">⭐ (${klausurCount})</button>
             <button class="btn btn-sm ${modeFilter === "due" ? "btn-primary" : "btn-secondary"}" id="fc-mode-due">${t(lang, "dueOnly")}</button>
             <button class="btn btn-sm ${modeFilter === "all" ? "btn-primary" : "btn-secondary"}" id="fc-mode-all">${t(lang, "allCards")}</button>
           </div>
@@ -139,6 +146,12 @@ export function renderFlashcardsView(container, courseObj, store) {
 
     container.querySelector("#fc-topic-select").addEventListener("change", (e) => {
       topicFilter = e.target.value;
+      flipped = false; showHint = false;
+      rebuildQueue();
+      draw();
+    });
+    container.querySelector("#fc-klausur-toggle").addEventListener("click", () => {
+      klausurOnly = !klausurOnly;
       flipped = false; showHint = false;
       rebuildQueue();
       draw();
@@ -162,6 +175,13 @@ export function renderFlashcardsView(container, courseObj, store) {
       flipped = false; showHint = false;
       rebuildQueue();
       draw();
+    });
+    container.querySelector("#fc-star-btn")?.addEventListener("click", () => {
+      if (card) {
+        store.toggleKlausurFlag(cid, card);
+        if (klausurOnly) rebuildQueue();
+        draw();
+      }
     });
     container.querySelector("#fc-hint-btn")?.addEventListener("click", () => {
       showHint = true; draw();
