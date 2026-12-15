@@ -13,77 +13,113 @@ function shuffleIndices(len) {
 export function renderPathView(container, courseObj, store) {
   const lang = store.progress.lang;
   const cid = courseObj.course.id;
+  let klausurOnly = false;
 
-  if (store.ui.activeNodeId) {
-    const node = (courseObj.learningPath || []).find((n) => n.id === store.ui.activeNodeId);
-    if (node) {
-      renderLessonPlayer(container, courseObj, node, store, lang);
-      return;
+  function drawMap() {
+    if (store.ui.activeNodeId) {
+      const node = (courseObj.learningPath || []).find((n) => n.id === store.ui.activeNodeId);
+      if (node) {
+        renderLessonPlayer(container, courseObj, node, store, lang, drawMap);
+        return;
+      }
+      store.ui.activeNodeId = null;
     }
-    store.ui.activeNodeId = null;
-  }
 
-  const topics = [...(courseObj.topics || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-  const nodes = [...(courseObj.learningPath || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-  const doneMap = store.progress.completedNodes[cid] || {};
-  const firstUnfinishedId = nodes.find((n) => !doneMap[n.id])?.id;
+    const topics = [...(courseObj.topics || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+    const allNodes = [...(courseObj.learningPath || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+    const doneMap = store.progress.completedNodes?.[cid] || {};
+    const klausurCount = allNodes.filter((n) => store.isKlausurRelevant(cid, n)).length;
+    const nodes = klausurOnly ? allNodes.filter((n) => store.isKlausurRelevant(cid, n)) : allNodes;
+    const firstUnfinishedId = nodes.find((n) => !doneMap[n.id])?.id;
 
-  const groupedHtml = topics.map((topic) => {
-    const topicNodes = nodes.filter((n) => n.topicId === topic.id);
-    if (!topicNodes.length) return "";
-    const doneInTopic = topicNodes.filter((n) => doneMap[n.id]).length;
-    const topicPct = Math.round((doneInTopic / topicNodes.length) * 100);
+    const filterBarHtml = allNodes.length
+      ? `<div class="row-between card" style="margin-bottom:18px; padding:12px 16px;">
+           <span class="muted" style="font-size:0.86rem;">Mark important nodes with <strong>⭐</strong> for quick exam prep</span>
+           <div class="row-gap">
+             <button class="btn btn-sm ${!klausurOnly ? "btn-primary" : "btn-secondary"}" id="lp-filter-all">All (${allNodes.length})</button>
+             <button class="btn btn-sm ${klausurOnly ? "btn-amber" : "btn-secondary"}" id="lp-filter-klausur">⭐ Klausurrelevant (${klausurCount})</button>
+           </div>
+         </div>`
+      : "";
 
-    return `
-      <section class="path-chapter">
-        <div class="card" style="margin-bottom:14px; border-left:4px solid var(--accent);">
-          <div class="row-between">
-            <div>
-              <h3 style="margin:0;">${escapeHtml(topic.title)}</h3>
-              <p class="muted" style="margin:4px 0 0; font-size:0.88rem;">${escapeHtml(topic.description || "")}</p>
+    const groupedHtml = topics.map((topic) => {
+      const topicNodes = nodes.filter((n) => n.topicId === topic.id);
+      if (!topicNodes.length) return "";
+      const doneInTopic = topicNodes.filter((n) => doneMap[n.id]).length;
+      const topicPct = Math.round((doneInTopic / topicNodes.length) * 100);
+
+      return `
+        <section class="path-chapter">
+          <div class="card" style="margin-bottom:14px; border-left:4px solid var(--accent);">
+            <div class="row-between">
+              <div>
+                <h3 style="margin:0;">${escapeHtml(topic.title)}</h3>
+                <p class="muted" style="margin:4px 0 0; font-size:0.88rem;">${escapeHtml(topic.description || "")}</p>
+              </div>
+              <span class="badge ${topicPct === 100 ? "badge-green" : ""}">${doneInTopic}/${topicNodes.length}</span>
             </div>
-            <span class="badge ${topicPct === 100 ? "badge-green" : ""}">${doneInTopic}/${topicNodes.length}</span>
+            <div class="progress-track mt-2"><div class="progress-fill" style="width:${topicPct}%"></div></div>
           </div>
-          <div class="progress-track mt-2"><div class="progress-fill" style="width:${topicPct}%"></div></div>
-        </div>
-        <div class="path-nodes">
-          ${topicNodes.map((n, idx) => {
-            const isDone = !!doneMap[n.id];
-            const isNext = n.id === firstUnfinishedId;
-            return `
-              <div class="path-node-wrap">
-                <div class="path-node ${isDone ? "done" : ""} ${isNext ? "next" : ""}" data-node-id="${n.id}">
-                  <div class="row-gap" style="flex-wrap:nowrap;">
-                    <div class="node-circle">${isDone ? "✓" : idx + 1}</div>
-                    <div>
-                      <strong>${escapeHtml(n.title)}</strong>
-                      <div class="muted" style="font-size:0.8rem;">~${n.estimatedMinutes || 5} min · ${(n.steps || []).length} steps · +${n.xp || 50} XP</div>
+          <div class="path-nodes">
+            ${topicNodes.map((n, idx) => {
+              const isDone = !!doneMap[n.id];
+              const isNext = n.id === firstUnfinishedId;
+              const isHot = store.isKlausurRelevant(cid, n);
+              return `
+                <div class="path-node-wrap">
+                  <div class="path-node ${isDone ? "done" : ""} ${isNext ? "next" : ""} ${isHot ? "klausur-hot" : ""}" data-node-id="${escapeHtml(n.id)}">
+                    <div class="row-gap" style="flex-wrap:nowrap; min-width:0;">
+                      <div class="node-circle">${isDone ? "✓" : idx + 1}</div>
+                      <div style="min-width:0;">
+                        <strong>${escapeHtml(n.title)}</strong>
+                        <div class="muted" style="font-size:0.8rem;">~${n.estimatedMinutes || 5} min · ${(n.steps || []).length} steps · +${n.xp || 50} XP</div>
+                      </div>
+                    </div>
+                    <div class="row-gap" style="flex-wrap:nowrap; flex-shrink:0;">
+                      <button class="star-btn ${isHot ? "active" : ""}" data-star-node="${escapeHtml(n.id)}" title="Mark Klausurrelevant">${isHot ? "⭐" : "☆"}</button>
+                      <span class="btn btn-sm ${isDone ? "btn-secondary" : "btn-primary"}">
+                        ${isDone ? t(lang, "reviewNode") : t(lang, "startNode")}
+                      </span>
                     </div>
                   </div>
-                  <span class="btn btn-sm ${isDone ? "btn-secondary" : "btn-primary"}">
-                    ${isDone ? t(lang, "reviewNode") : t(lang, "startNode")}
-                  </span>
                 </div>
-              </div>
-            `;
-          }).join("")}
-        </div>
-      </section>
-    `;
-  }).join("");
+              `;
+            }).join("")}
+          </div>
+        </section>
+      `;
+    }).join("");
 
-  container.innerHTML = groupedHtml || `<div class="card muted">${t(lang, "noDataYet")}</div>`;
-  typesetMath(container);
+    container.innerHTML = filterBarHtml + (groupedHtml || `<div class="card muted">${t(lang, "noDataYet")}</div>`);
+    typesetMath(container);
 
-  container.querySelectorAll("[data-node-id]").forEach((el) => {
-    el.addEventListener("click", () => {
-      store.ui.activeNodeId = el.dataset.nodeId;
-      renderPathView(container, courseObj, store);
+    container.querySelector("#lp-filter-all")?.addEventListener("click", () => { klausurOnly = false; drawMap(); });
+    container.querySelector("#lp-filter-klausur")?.addEventListener("click", () => { klausurOnly = true; drawMap(); });
+
+    container.querySelectorAll("[data-star-node]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const node = allNodes.find((x) => x.id === btn.dataset.starNode);
+        if (node) {
+          store.toggleKlausurFlag(cid, node);
+          drawMap();
+        }
+      });
     });
-  });
+
+    container.querySelectorAll("[data-node-id]").forEach((el) => {
+      el.addEventListener("click", () => {
+        store.ui.activeNodeId = el.dataset.nodeId;
+        drawMap();
+      });
+    });
+  }
+
+  drawMap();
 }
 
-function renderLessonPlayer(container, courseObj, node, store, lang) {
+function renderLessonPlayer(container, courseObj, node, store, lang, onExit) {
+  const cid = courseObj.course.id;
   const steps = node.steps || [];
 
   const createQueueEntry = (stepIndex, isRetry = false) => {
@@ -106,11 +142,12 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
     const entry = queue[qIdx];
     if (!entry) {
       store.ui.activeNodeId = null;
-      renderPathView(container, courseObj, store);
+      onExit();
       return;
     }
 
     const step = steps[entry.stepIndex];
+    const isHot = store.isKlausurRelevant(cid, node);
     let cardKindClass = "kind-concept";
     let bodyHtml = "";
 
@@ -152,7 +189,10 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
       <div class="lesson-shell">
         <div class="row-between" style="margin-bottom:10px;">
           <button class="btn btn-ghost btn-sm" id="exit-lesson-btn">← ${t(lang, "tabPath")}</button>
-          <span class="muted" style="font-size:0.85rem;">${escapeHtml(node.title)} · ${t(lang, "stepOf", { a: qIdx + 1, b: queue.length })}</span>
+          <div class="row-gap">
+            <button class="star-btn ${isHot ? "active" : ""}" id="lesson-star-btn">${isHot ? "⭐ Klausurrelevant" : "☆ Klausurrelevant"}</button>
+            <span class="muted" style="font-size:0.85rem;">${t(lang, "stepOf", { a: qIdx + 1, b: queue.length })}</span>
+          </div>
         </div>
         <div class="step-segments">${segmentsHtml}</div>
         <div class="card lesson-card ${cardKindClass}">
@@ -174,7 +214,12 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
 
     container.querySelector("#exit-lesson-btn").addEventListener("click", () => {
       store.ui.activeNodeId = null;
-      renderPathView(container, courseObj, store);
+      onExit();
+    });
+
+    container.querySelector("#lesson-star-btn")?.addEventListener("click", () => {
+      store.toggleKlausurFlag(cid, node);
+      draw();
     });
 
     container.querySelector("#lesson-prev-btn")?.addEventListener("click", () => {
@@ -213,18 +258,17 @@ function renderLessonPlayer(container, courseObj, node, store, lang) {
       entry.checkSubmitted = true;
       const isOk = evaluateCheck(step, entry.selectedIndices, entry.numericVal);
       if (!isOk) {
-        // Re-queue missed quiz at the end with fresh shuffled options
         queue.push(createQueueEntry(entry.stepIndex, true));
       }
-      store.recordQuestionOutcome(courseObj.course.id, node.topicId, isOk);
+      store.recordQuestionOutcome(cid, node.topicId, isOk);
       draw();
     });
 
     container.querySelector("#lesson-next-btn")?.addEventListener("click", () => {
       if (isLast) {
-        store.completePathNode(courseObj.course.id, node.id, node.xp || 50);
+        store.completePathNode(cid, node.id, node.xp || 50);
         store.ui.activeNodeId = null;
-        renderPathView(container, courseObj, store);
+        onExit();
       } else {
         qIdx += 1;
         draw();
@@ -255,7 +299,7 @@ function renderCheckStep(step, entry, lang) {
   let inputHtml = "";
 
   if (step.questionType === "numeric") {
-    inputHtml = `<input type="text" id="step-numeric-input" value="${escapeHtml(numericVal)}" placeholder="${t(lang, "enterNumber")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore ${submitted ? "disabled" : ""} />`;
+    inputHtml = `<input type="text" id="step-numeric-input" value="${escapeHtml(numericVal)}" placeholder="${t(lang, "enterNumber")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" ${submitted ? "disabled" : ""} />`;
   } else {
     const hint = step.questionType === "multi" ? `<p class="muted" style="font-size:0.84rem;">${t(lang, "selectAllApply")}</p>` : "";
     const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
