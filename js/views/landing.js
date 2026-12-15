@@ -1,4 +1,5 @@
 import { t } from "../i18n.js";
+import { escapeHtml } from "../render.js";
 
 export function renderLanding(container, store, handlers) {
   const lang = store.progress.lang;
@@ -63,6 +64,9 @@ export function renderLanding(container, store, handlers) {
   container.querySelectorAll("[data-open-course]").forEach((btn) => {
     btn.addEventListener("click", () => handlers.onOpenCourse(btn.dataset.openCourse));
   });
+  container.querySelectorAll("[data-customize-course]").forEach((btn) => {
+    btn.addEventListener("click", () => handlers.onCustomizeCourse?.(btn.dataset.customizeCourse));
+  });
   container.querySelectorAll("[data-export-course]").forEach((btn) => {
     btn.addEventListener("click", () => handlers.onExportCourse(btn.dataset.exportCourse));
   });
@@ -77,28 +81,29 @@ export function renderLanding(container, store, handlers) {
 
 function renderCourseCard(courseObj, store, lang) {
   const id = courseObj.course.id;
+  const accent = courseObj.course.accentColor || "#7c5cff";
   const nodes = courseObj.learningPath || [];
-  const doneMap = store.progress.completedNodes[id] || {};
+  const doneMap = store.progress.completedNodes?.[id] || {};
   const doneCount = nodes.filter((n) => doneMap[n.id]).length;
   const pct = nodes.length ? Math.round((doneCount / nodes.length) * 100) : 0;
   const due = store.getDueCardsCount(id);
 
-  const exams = store.progress.examHistory.filter((e) => e.courseId === id);
+  const exams = (store.progress.examHistory || []).filter((e) => e.courseId === id);
   const examAvg = exams.length
     ? `${Math.round(exams.reduce((s, e) => s + e.pct, 0) / exams.length)}%`
     : "—";
 
   return `
-    <article class="card course-card">
+    <article class="card course-card" style="--card-accent:${escapeHtml(accent)};">
       <div>
         <div class="row-between">
-          <div class="course-icon" style="background:${courseObj.course.accentColor || "#7c5cff"}25;">
-            ${courseObj.course.icon || "📘"}
+          <div class="course-icon" style="background:${escapeHtml(accent)}26;">
+            ${escapeHtml(courseObj.course.icon || "📘")}
           </div>
           <span class="badge">${due} ${t(lang, "dueCards")}</span>
         </div>
-        <h3 class="mt-2" style="margin-bottom:4px;">${courseObj.course.title}</h3>
-        <p class="muted" style="margin:0; font-size:0.88rem;">${courseObj.course.subtitle || ""}</p>
+        <h3 class="mt-2" style="margin-bottom:4px;">${escapeHtml(courseObj.course.title)}</h3>
+        <p class="muted" style="margin:0; font-size:0.88rem;">${escapeHtml(courseObj.course.subtitle || "")}</p>
       </div>
 
       <div>
@@ -106,7 +111,7 @@ function renderCourseCard(courseObj, store, lang) {
           <span class="muted">${t(lang, "overallProgress")}</span>
           <strong>${doneCount}/${nodes.length} (${pct}%)</strong>
         </div>
-        <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+        <div class="progress-track"><div class="progress-fill" style="width:${pct}%; background:${escapeHtml(accent)};"></div></div>
         <div class="row-between mt-2" style="font-size:0.82rem;">
           <span class="muted">${t(lang, "examAccuracy")}: <strong>${examAvg}</strong></span>
           <span class="muted">${(courseObj.formulas || []).length} Formulas · ${(courseObj.examQuestions || []).length} Qs</span>
@@ -114,10 +119,11 @@ function renderCourseCard(courseObj, store, lang) {
       </div>
 
       <div class="row-between">
-        <button class="btn btn-primary" data-open-course="${id}">${t(lang, "continueLearning")} →</button>
+        <button class="btn btn-primary" style="background:${escapeHtml(accent)};" data-open-course="${escapeHtml(id)}">${t(lang, "continueLearning")} →</button>
         <div class="row-gap">
-          <button class="btn btn-ghost btn-sm" data-export-course="${id}" title="${t(lang, "exportCourse")}">⬇ JSON</button>
-          <button class="btn btn-ghost btn-sm" data-delete-course="${id}" title="${t(lang, "deleteCourse")}">🗑</button>
+          <button class="btn btn-ghost btn-sm" data-customize-course="${escapeHtml(id)}" title="Customize Course">🎨</button>
+          <button class="btn btn-ghost btn-sm" data-export-course="${escapeHtml(id)}" title="${t(lang, "exportCourse")}">⬇</button>
+          <button class="btn btn-ghost btn-sm" data-delete-course="${escapeHtml(id)}" title="${t(lang, "deleteCourse")}">🗑</button>
         </div>
       </div>
     </article>
