@@ -28,6 +28,13 @@
       <nav class="nav-actions">
         <button class="btn btn-ghost" id="nav-courses-btn" data-i18n="navCourses">Courses</button>
         <button class="btn btn-ghost" id="nav-stats-btn" data-i18n="navStats">Analytics</button>
+        <button class="btn btn-ghost relic-pill" id="nav-relic-btn" type="button" title="Open Relic Forge (Hearthstone → World Tree)">
+          <span id="relic-pill-icon">🪨</span>
+          <span class="relic-pill-info">
+            <span id="relic-pill-name">Rough Runestone</span>
+            <span class="relic-mini-bar"><span class="relic-mini-fill" id="relic-pill-fill"></span></span>
+          </span>
+        </button>
         <button class="btn btn-secondary" id="nav-import-btn" data-i18n="navImport">Import / Merge JSON</button>
         <button class="btn btn-ghost sync-pill" id="nav-sync-btn" title="Cloud Sync">
           <span class="sync-dot offline" id="sync-dot"></span>
@@ -283,13 +290,13 @@
 
   <!-- Manage Chapters & Reset Course Modal -->
   <div class="modal-backdrop hidden" id="manage-chapters-modal">
-    <div class="modal card" style="max-width:720px;">
+    <div class="modal card" style="max-width:740px;">
       <div class="modal-header">
         <h2 id="manage-chapters-title">⚙️ Manage Chapters</h2>
         <button class="icon-btn" data-close-modal="manage-chapters-modal">✕</button>
       </div>
       <p class="muted" style="margin-top:0; font-size:0.86rem;">
-        Rename chapters &amp; nodes, reorder chapters, move a chapter to another course, or remove mistakes cleanly.
+        Rename chapters, learning path modules &amp; steps, reorder items, move chapters across courses, or reset course progress.
       </p>
       <div id="manage-chapters-body"></div>
       <hr class="divider" />
@@ -341,6 +348,7 @@
     </div>
   </div>
 
+  <div id="xp-toast" class="xp-toast hidden"></div>
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>
