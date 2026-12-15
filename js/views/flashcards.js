@@ -1,6 +1,7 @@
 import { t } from "../i18n.js";
 import { renderRichText, typesetMath, escapeHtml } from "../render.js";
 import { formatNextInterval, getCardMaturity } from "../srs.js";
+import { RARITY_META } from "../store.js";
 
 export function renderFlashcardsView(container, courseObj, store) {
   const lang = store.progress.lang;
@@ -9,7 +10,7 @@ export function renderFlashcardsView(container, courseObj, store) {
 
   let topicFilter = "all";
   let modeFilter = "due"; // "due" | "all"
-  let klausurOnly = false;
+  let minRarity = "all";
   let flipped = false;
   let showHint = false;
   let sessionQueue = [];
@@ -22,7 +23,7 @@ export function renderFlashcardsView(container, courseObj, store) {
     const cardStates = getCardStates();
     sessionQueue = allCards.filter((c) => {
       if (topicFilter !== "all" && c.topicId !== topicFilter) return false;
-      if (klausurOnly && !store.isKlausurRelevant(cid, c)) return false;
+      if (!store.meetsRarity(cid, c, minRarity)) return false;
       if (modeFilter === "due") {
         const st = cardStates[c.id];
         return !st || (st.due || 0) <= now;
@@ -63,7 +64,6 @@ export function renderFlashcardsView(container, courseObj, store) {
     for (const c of allCards) {
       counts[getCardMaturity(cardStates[c.id])] += 1;
     }
-    const klausurCount = allCards.filter((c) => store.isKlausurRelevant(cid, c)).length;
 
     const topicOptions = (courseObj.topics || [])
       .map((tp) => `<option value="${escapeHtml(tp.id)}" ${topicFilter === tp.id ? "selected" : ""}>${escapeHtml(tp.title)}</option>`)
@@ -71,7 +71,15 @@ export function renderFlashcardsView(container, courseObj, store) {
 
     const card = sessionQueue[0];
     const cardState = card ? cardStates[card.id] : null;
-    const isHot = card ? store.isKlausurRelevant(cid, card) : false;
+    const rarity = card ? store.getItemRarity(cid, card) : "common";
+    const cardRarityCls = rarity !== "common" ? `card-rarity-${rarity}` : "";
+
+    const rarityBarHtml = card
+      ? ["uncommon", "rare", "epic", "legendary"].map((r) => {
+          const m = RARITY_META[r];
+          return `<button class="rarity-btn r-${r} ${rarity === r ? "active" : ""}" data-fc-rarity="${r}" title="Importance: ${m.label}">${m.icon} ${m.label}</button>`;
+        }).join("")
+      : "";
 
     const stageHtml = !card
       ? `<div class="card mt-3" style="text-align:center; padding:36px;">
@@ -85,13 +93,10 @@ export function renderFlashcardsView(container, courseObj, store) {
       : `
         <div class="flashcard-stage">
           <div class="row-between muted" style="font-size:0.84rem; margin-bottom:8px;">
-            <span>Remaining in queue: <strong>${sessionQueue.length}</strong></span>
-            <div class="row-gap">
-              <span>${(card.tags || []).map((tg) => `#${escapeHtml(tg)}`).join(" ")}</span>
-              <button class="star-btn ${isHot ? "active" : ""}" id="fc-star-btn">${isHot ? "⭐ Klausurrelevant" : "☆ Klausurrelevant"}</button>
-            </div>
+            <span>Queue: <strong>${sessionQueue.length}</strong> ${(card.tags || []).map((tg) => `#${escapeHtml(tg)}`).join(" ")}</span>
+            <div class="rarity-bar">${rarityBarHtml}</div>
           </div>
-          <div class="card flashcard-box" id="fc-card-face">
+          <div class="card flashcard-box ${cardRarityCls}" id="fc-card-face">
             <div style="width:100%;" class="lesson-body">
               <div>${renderRichText(card.front)}</div>
               ${!flipped && showHint && card.hint ? `<p class="muted mt-2">💡 ${escapeHtml(card.hint)}</p>` : ""}
@@ -134,10 +139,16 @@ export function renderFlashcardsView(container, courseObj, store) {
               <option value="all">${t(lang, "allTopics")}</option>
               ${topicOptions}
             </select>
-            <button class="btn btn-sm ${klausurOnly ? "btn-amber" : "btn-secondary"}" id="fc-klausur-toggle">⭐ (${klausurCount})</button>
             <button class="btn btn-sm ${modeFilter === "due" ? "btn-primary" : "btn-secondary"}" id="fc-mode-due">${t(lang, "dueOnly")}</button>
             <button class="btn btn-sm ${modeFilter === "all" ? "btn-primary" : "btn-secondary"}" id="fc-mode-all">${t(lang, "allCards")}</button>
           </div>
+        </div>
+        <div class="rarity-bar mt-2">
+          <button class="rarity-btn r-common ${minRarity === "all" ? "active" : ""}" data-fc-filter="all">All</button>
+          <button class="rarity-btn r-uncommon ${minRarity === "uncommon" ? "active" : ""}" data-fc-filter="uncommon">🟢 Uncommon+</button>
+          <button class="rarity-btn r-rare ${minRarity === "rare" ? "active" : ""}" data-fc-filter="rare">🔵 Rare+</button>
+          <button class="rarity-btn r-epic ${minRarity === "epic" ? "active" : ""}" data-fc-filter="epic">🟣 Epic+</button>
+          <button class="rarity-btn r-legendary ${minRarity === "legendary" ? "active" : ""}" data-fc-filter="legendary">🟠 Legendary</button>
         </div>
       </div>
       ${stageHtml}
@@ -150,11 +161,13 @@ export function renderFlashcardsView(container, courseObj, store) {
       rebuildQueue();
       draw();
     });
-    container.querySelector("#fc-klausur-toggle").addEventListener("click", () => {
-      klausurOnly = !klausurOnly;
-      flipped = false; showHint = false;
-      rebuildQueue();
-      draw();
+    container.querySelectorAll("[data-fc-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        minRarity = btn.dataset.fcFilter;
+        flipped = false; showHint = false;
+        rebuildQueue();
+        draw();
+      });
     });
     container.querySelector("#fc-mode-due").addEventListener("click", () => {
       modeFilter = "due"; flipped = false; showHint = false;
@@ -176,12 +189,17 @@ export function renderFlashcardsView(container, courseObj, store) {
       rebuildQueue();
       draw();
     });
-    container.querySelector("#fc-star-btn")?.addEventListener("click", () => {
-      if (card) {
-        store.toggleKlausurFlag(cid, card);
-        if (klausurOnly) rebuildQueue();
-        draw();
-      }
+    container.querySelectorAll("[data-fc-rarity]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (card) {
+          store.setItemRarity(cid, card, btn.dataset.fcRarity);
+          if (minRarity !== "all" && !store.meetsRarity(cid, card, minRarity)) {
+            sessionQueue.shift();
+            flipped = false; showHint = false;
+          }
+          draw();
+        }
+      });
     });
     container.querySelector("#fc-hint-btn")?.addEventListener("click", () => {
       showHint = true; draw();
