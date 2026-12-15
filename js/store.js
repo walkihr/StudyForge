@@ -204,6 +204,7 @@ class Store {
     this.syncTimer = null;
     this.initialCourseSyncDone = false;
     this.initialProgressSyncDone = false;
+    this.lastXpEvent = null;
 
     window.addEventListener("pagehide", () => {
       if (this.syncTimer) {
@@ -243,6 +244,18 @@ class Store {
 
   emit(reason = "user") {
     for (const fn of this.listeners) fn(this, reason);
+  }
+
+  awardXp(amount) {
+    const pts = Math.max(0, Math.round(amount || 0));
+    const prevXp = this.progress.xp || 0;
+    const newXp = prevXp + pts;
+    this.progress.xp = newXp;
+    if (pts > 0) {
+      this.lastXpEvent = { amount: pts, prevXp, newXp, at: Date.now() };
+      this.emit("xp");
+    }
+    return pts;
   }
 
   applyRemoteCourses(remoteCourses) {
@@ -447,6 +460,36 @@ class Store {
     this.upsertCourse({ ...c, learningPath, updatedAt: Date.now() });
   }
 
+  movePathNodeOrder(courseId, nodeId, delta) {
+    const c = this.courses[courseId];
+    if (!c) return;
+    const targetNode = (c.learningPath || []).find((n) => n.id === nodeId);
+    if (!targetNode) return;
+    const inTopic = (c.learningPath || [])
+      .filter((n) => n.topicId === targetNode.topicId)
+      .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+    const idx = inTopic.findIndex((n) => n.id === nodeId);
+    const swapIdx = idx + delta;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= inTopic.length) return;
+    [inTopic[idx], inTopic[swapIdx]] = [inTopic[swapIdx], inTopic[idx]];
+    const orderMap = new Map(inTopic.map((n, i) => [n.id, i + 1]));
+    const learningPath = (c.learningPath || []).map((n) =>
+      orderMap.has(n.id) ? { ...n, order: orderMap.get(n.id) } : n
+    );
+    this.upsertCourse({ ...c, learningPath, updatedAt: Date.now() });
+  }
+
+  renameLessonStep(courseId, nodeId, stepIdx, newTitle) {
+    const c = this.courses[courseId];
+    if (!c) return;
+    const learningPath = (c.learningPath || []).map((n) => {
+      if (n.id !== nodeId) return n;
+      const steps = (n.steps || []).map((s, i) => (i === stepIdx ? { ...s, title: newTitle.trim() || s.title } : s));
+      return { ...n, steps };
+    });
+    this.upsertCourse({ ...c, learningPath, updatedAt: Date.now() });
+  }
+
   deletePathNode(courseId, nodeId) {
     const c = this.courses[courseId];
     if (!c) return;
@@ -611,7 +654,7 @@ class Store {
     const alreadyDone = !!this.progress.completedNodes[courseId][nodeId];
     this.progress.completedNodes[courseId][nodeId] = Date.now();
     const earned = alreadyDone ? Math.round(xpGain * 0.4) : xpGain;
-    this.progress.xp = (this.progress.xp || 0) + earned;
+    this.awardXp(earned);
     const d = this.ensureToday();
     d.xp = (d.xp || 0) + earned;
     d.byMode.path = (d.byMode.path || 0) + 1;
@@ -629,7 +672,7 @@ class Store {
     const pts = rating >= 3 ? 10 : 5;
     d.xp = (d.xp || 0) + pts;
     d.byMode.cards = (d.byMode.cards || 0) + 1;
-    this.progress.xp = (this.progress.xp || 0) + pts;
+    this.awardXp(pts);
     this.touchProgress(true, false, false);
   }
 
@@ -645,7 +688,7 @@ class Store {
     d.answered = (d.answered || 0) + 1;
     if (isCorrect) {
       d.xp = (d.xp || 0) + 15;
-      this.progress.xp = (this.progress.xp || 0) + 15;
+      this.awardXp(15);
     }
     this.touchProgress(true, false, false);
   }
@@ -668,7 +711,7 @@ class Store {
     const xpGain = Math.round(earned * 5);
     d.xp = (d.xp || 0) + xpGain;
     d.byMode.exam = (d.byMode.exam || 0) + 1;
-    this.progress.xp = (this.progress.xp || 0) + xpGain;
+    this.awardXp(xpGain);
     this.touchProgress(true, false, true);
     return entry.id;
   }
