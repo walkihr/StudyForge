@@ -1,5 +1,6 @@
 import { t } from "../i18n.js";
 import { renderRichText, typesetMath, escapeHtml } from "../render.js";
+import { RARITY_META } from "../store.js";
 
 function shuffleIndices(len) {
   const arr = Array.from({ length: len }, (_, i) => i);
@@ -13,7 +14,7 @@ function shuffleIndices(len) {
 export function renderPathView(container, courseObj, store) {
   const lang = store.progress.lang;
   const cid = courseObj.course.id;
-  let klausurOnly = false;
+  let minRarity = "all";
 
   function drawMap() {
     if (store.ui.activeNodeId) {
@@ -28,16 +29,18 @@ export function renderPathView(container, courseObj, store) {
     const topics = [...(courseObj.topics || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
     const allNodes = [...(courseObj.learningPath || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
     const doneMap = store.progress.completedNodes?.[cid] || {};
-    const klausurCount = allNodes.filter((n) => store.isKlausurRelevant(cid, n)).length;
-    const nodes = klausurOnly ? allNodes.filter((n) => store.isKlausurRelevant(cid, n)) : allNodes;
+    const nodes = allNodes.filter((n) => store.meetsRarity(cid, n, minRarity));
     const firstUnfinishedId = nodes.find((n) => !doneMap[n.id])?.id;
 
     const filterBarHtml = allNodes.length
       ? `<div class="row-between card" style="margin-bottom:18px; padding:12px 16px;">
-           <span class="muted" style="font-size:0.86rem;">Mark important nodes with <strong>⭐</strong> for quick exam prep</span>
-           <div class="row-gap">
-             <button class="btn btn-sm ${!klausurOnly ? "btn-primary" : "btn-secondary"}" id="lp-filter-all">All (${allNodes.length})</button>
-             <button class="btn btn-sm ${klausurOnly ? "btn-amber" : "btn-secondary"}" id="lp-filter-klausur">⭐ Klausurrelevant (${klausurCount})</button>
+           <span class="muted" style="font-size:0.84rem;">Click a node's loot gem to set Klausur priority</span>
+           <div class="rarity-bar">
+             <button class="rarity-btn r-common ${minRarity === "all" ? "active" : ""}" data-lp-rarity="all">All (${allNodes.length})</button>
+             <button class="rarity-btn r-uncommon ${minRarity === "uncommon" ? "active" : ""}" data-lp-rarity="uncommon">🟢 Uncommon+</button>
+             <button class="rarity-btn r-rare ${minRarity === "rare" ? "active" : ""}" data-lp-rarity="rare">🔵 Rare+</button>
+             <button class="rarity-btn r-epic ${minRarity === "epic" ? "active" : ""}" data-lp-rarity="epic">🟣 Epic+</button>
+             <button class="rarity-btn r-legendary ${minRarity === "legendary" ? "active" : ""}" data-lp-rarity="legendary">🟠 Legendary</button>
            </div>
          </div>`
       : "";
@@ -64,19 +67,21 @@ export function renderPathView(container, courseObj, store) {
             ${topicNodes.map((n, idx) => {
               const isDone = !!doneMap[n.id];
               const isNext = n.id === firstUnfinishedId;
-              const isHot = store.isKlausurRelevant(cid, n);
+              const rarity = store.getItemRarity(cid, n);
+              const rm = RARITY_META[rarity];
+              const rarityCls = rarity !== "common" ? `card-rarity-${rarity}` : "";
               return `
                 <div class="path-node-wrap">
-                  <div class="path-node ${isDone ? "done" : ""} ${isNext ? "next" : ""} ${isHot ? "klausur-hot" : ""}" data-node-id="${escapeHtml(n.id)}">
+                  <div class="path-node ${isDone ? "done" : ""} ${isNext ? "next" : ""} ${rarityCls}" data-node-id="${escapeHtml(n.id)}">
                     <div class="row-gap" style="flex-wrap:nowrap; min-width:0;">
                       <div class="node-circle">${isDone ? "✓" : idx + 1}</div>
                       <div style="min-width:0;">
-                        <strong>${escapeHtml(n.title)}</strong>
+                        <strong style="color:${rarity !== "common" ? rm.color : "inherit"};">${escapeHtml(n.title)}</strong>
                         <div class="muted" style="font-size:0.8rem;">~${n.estimatedMinutes || 5} min · ${(n.steps || []).length} steps · +${n.xp || 50} XP</div>
                       </div>
                     </div>
                     <div class="row-gap" style="flex-wrap:nowrap; flex-shrink:0;">
-                      <button class="star-btn ${isHot ? "active" : ""}" data-star-node="${escapeHtml(n.id)}" title="Mark Klausurrelevant">${isHot ? "⭐" : "☆"}</button>
+                      <button class="rarity-btn r-${rarity} ${rarity !== "common" ? "active" : ""}" data-cycle-rarity="${escapeHtml(n.id)}" title="Click to cycle importance: ${rm.label}">${rm.icon}</button>
                       <span class="btn btn-sm ${isDone ? "btn-secondary" : "btn-primary"}">
                         ${isDone ? t(lang, "reviewNode") : t(lang, "startNode")}
                       </span>
@@ -93,15 +98,19 @@ export function renderPathView(container, courseObj, store) {
     container.innerHTML = filterBarHtml + (groupedHtml || `<div class="card muted">${t(lang, "noDataYet")}</div>`);
     typesetMath(container);
 
-    container.querySelector("#lp-filter-all")?.addEventListener("click", () => { klausurOnly = false; drawMap(); });
-    container.querySelector("#lp-filter-klausur")?.addEventListener("click", () => { klausurOnly = true; drawMap(); });
+    container.querySelectorAll("[data-lp-rarity]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        minRarity = btn.dataset.lpRarity;
+        drawMap();
+      });
+    });
 
-    container.querySelectorAll("[data-star-node]").forEach((btn) => {
+    container.querySelectorAll("[data-cycle-rarity]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const node = allNodes.find((x) => x.id === btn.dataset.starNode);
+        const node = allNodes.find((x) => x.id === btn.dataset.cycleRarity);
         if (node) {
-          store.toggleKlausurFlag(cid, node);
+          store.cycleItemRarity(cid, node);
           drawMap();
         }
       });
@@ -147,7 +156,8 @@ function renderLessonPlayer(container, courseObj, node, store, lang, onExit) {
     }
 
     const step = steps[entry.stepIndex];
-    const isHot = store.isKlausurRelevant(cid, node);
+    const rarity = store.getItemRarity(cid, node);
+    const cardRarityCls = rarity !== "common" ? `card-rarity-${rarity}` : "";
     let cardKindClass = "kind-concept";
     let bodyHtml = "";
 
@@ -185,17 +195,22 @@ function renderLessonPlayer(container, courseObj, node, store, lang, onExit) {
       return `<div class="${cls}"></div>`;
     }).join("");
 
+    const rarityControlsHtml = ["uncommon", "rare", "epic", "legendary"].map((r) => {
+      const m = RARITY_META[r];
+      return `<button class="rarity-btn r-${r} ${rarity === r ? "active" : ""}" data-set-node-rarity="${r}" title="Set importance: ${m.label}">${m.icon} ${m.label}</button>`;
+    }).join("");
+
     container.innerHTML = `
       <div class="lesson-shell">
         <div class="row-between" style="margin-bottom:10px;">
           <button class="btn btn-ghost btn-sm" id="exit-lesson-btn">← ${t(lang, "tabPath")}</button>
-          <div class="row-gap">
-            <button class="star-btn ${isHot ? "active" : ""}" id="lesson-star-btn">${isHot ? "⭐ Klausurrelevant" : "☆ Klausurrelevant"}</button>
-            <span class="muted" style="font-size:0.85rem;">${t(lang, "stepOf", { a: qIdx + 1, b: queue.length })}</span>
-          </div>
+          <span class="muted" style="font-size:0.85rem;">${escapeHtml(node.title)} · ${t(lang, "stepOf", { a: qIdx + 1, b: queue.length })}</span>
         </div>
         <div class="step-segments">${segmentsHtml}</div>
-        <div class="card lesson-card ${cardKindClass}">
+        <div class="card lesson-card ${cardKindClass} ${cardRarityCls}">
+          <div class="row-between" style="margin-bottom:10px;">
+            <div class="rarity-bar">${rarityControlsHtml}</div>
+          </div>
           ${bodyHtml}
           <div class="row-between mt-3">
             <div class="row-gap">
@@ -217,9 +232,11 @@ function renderLessonPlayer(container, courseObj, node, store, lang, onExit) {
       onExit();
     });
 
-    container.querySelector("#lesson-star-btn")?.addEventListener("click", () => {
-      store.toggleKlausurFlag(cid, node);
-      draw();
+    container.querySelectorAll("[data-set-node-rarity]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.setItemRarity(cid, node, btn.dataset.setNodeRarity);
+        draw();
+      });
     });
 
     container.querySelector("#lesson-prev-btn")?.addEventListener("click", () => {
