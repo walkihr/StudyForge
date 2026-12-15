@@ -10,6 +10,15 @@ import { reviewCard } from "./srs.js";
 const LOCAL_COURSES_KEY = "sf_courses_v1";
 const LOCAL_PROGRESS_KEY = "sf_progress_v1";
 
+export const RARITY_TIERS = ["common", "uncommon", "rare", "epic", "legendary"];
+export const RARITY_META = {
+  common: { label: "Common", icon: "⚪", color: "#ffffff" },
+  uncommon: { label: "Uncommon", icon: "🟢", color: "#1eff00" },
+  rare: { label: "Rare", icon: "🔵", color: "#0070dd" },
+  epic: { label: "Epic", icon: "🟣", color: "#a335ee" },
+  legendary: { label: "Legendary", icon: "🟠", color: "#ff8000" }
+};
+
 function todayKey(d = new Date()) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -519,21 +528,45 @@ class Store {
     this.touchProgress(true, true, true, true);
   }
 
-  isKlausurRelevant(courseId, item) {
-    if (!item) return false;
-    const explicit = this.progress.klausurFlags?.[courseId]?.[item.id];
-    if (typeof explicit === "boolean") return explicit;
-    return (item.tags || []).some((tg) => /klausur/i.test(String(tg)));
+  getItemRarity(courseId, item) {
+    if (!item) return "common";
+    const val = this.progress.klausurFlags?.[courseId]?.[item.id];
+    if (typeof val === "string" && RARITY_TIERS.includes(val)) return val;
+    if (val === true) return "legendary";
+    if (val === false) return "common";
+    if ((item.tags || []).some((tg) => /klausur/i.test(String(tg)))) return "epic";
+    return "common";
   }
 
-  toggleKlausurFlag(courseId, item) {
-    if (!item) return false;
+  setItemRarity(courseId, item, rarity) {
+    if (!item) return "common";
     if (!this.progress.klausurFlags) this.progress.klausurFlags = {};
     if (!this.progress.klausurFlags[courseId]) this.progress.klausurFlags[courseId] = {};
-    const next = !this.isKlausurRelevant(courseId, item);
+    const current = this.getItemRarity(courseId, item);
+    const next = current === rarity ? "common" : rarity;
     this.progress.klausurFlags[courseId][item.id] = next;
     this.touchProgress(true, false, false);
     return next;
+  }
+
+  cycleItemRarity(courseId, item) {
+    const cur = this.getItemRarity(courseId, item);
+    const next = RARITY_TIERS[(RARITY_TIERS.indexOf(cur) + 1) % RARITY_TIERS.length];
+    if (!this.progress.klausurFlags) this.progress.klausurFlags = {};
+    if (!this.progress.klausurFlags[courseId]) this.progress.klausurFlags[courseId] = {};
+    this.progress.klausurFlags[courseId][item.id] = next;
+    this.touchProgress(true, false, false);
+    return next;
+  }
+
+  meetsRarity(courseId, item, minRarity) {
+    if (!minRarity || minRarity === "all") return true;
+    const r = this.getItemRarity(courseId, item);
+    return RARITY_TIERS.indexOf(r) >= RARITY_TIERS.indexOf(minRarity);
+  }
+
+  isKlausurRelevant(courseId, item) {
+    return this.getItemRarity(courseId, item) !== "common";
   }
 
   resetCourseProgress(courseId, scope = "all") {
