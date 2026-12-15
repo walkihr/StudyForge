@@ -5,6 +5,8 @@ const SDK_BASE = "https://www.gstatic.com/firebasejs/13.4.0";
 
 let fb = null;
 let onSyncCallback = null;
+let isAuthChecked = false;
+
 export const syncDiag = {
   lastSyncAt: null,
   lastError: null,
@@ -48,8 +50,9 @@ export function saveFirebaseConfig(configObj) {
 }
 
 export function getSyncStatus() {
-  if (!fb) return { configured: !!getSavedFirebaseConfig(), user: null, diag: syncDiag };
-  return { configured: true, user: fb.user || null, diag: syncDiag };
+  const cfg = getSavedFirebaseConfig();
+  if (!fb) return { configured: !!cfg, user: null, isAuthChecked, diag: syncDiag };
+  return { configured: true, user: fb.user || null, isAuthChecked, diag: syncDiag };
 }
 
 export async function initFirebaseSync(callbacks) {
@@ -57,7 +60,10 @@ export async function initFirebaseSync(callbacks) {
     onSyncCallback = callbacks;
   }
   const cfg = getSavedFirebaseConfig();
-  if (!cfg) return false;
+  if (!cfg) {
+    isAuthChecked = true;
+    return false;
+  }
   if (fb) return true;
 
   try {
@@ -74,6 +80,7 @@ export async function initFirebaseSync(callbacks) {
     fb = { app, auth, db, mods: { authMod, fsMod }, user: null, unsubProgress: null, unsubCourses: null };
 
     authMod.onAuthStateChanged(auth, (user) => {
+      isAuthChecked = true;
       fb.user = user;
       syncDiag.lastError = null;
       syncDiag.cloudCourseIds = [];
@@ -86,6 +93,7 @@ export async function initFirebaseSync(callbacks) {
 
     return true;
   } catch (err) {
+    isAuthChecked = true;
     syncDiag.lastError = `Firebase init failed: ${err.message}`;
     throw err;
   }
@@ -143,19 +151,43 @@ function attachRealtimeListeners(uid) {
 }
 
 export async function signInEmail(email, password) {
-  if (!email || !password) throw new Error("Please enter both email and password.");
-  if (!fb) await initFirebaseSync(onSyncCallback);
-  if (!fb) throw new Error("Firebase is not configured yet.");
-  const cred = await fb.mods.authMod.signInWithEmailAndPassword(fb.auth, email, password);
+  const cleanEmail = (email || "").trim();
+  const cleanPw = (password || "").trim();
+  if (!cleanEmail || !cleanPw) {
+    throw new Error("Please enter both an email address and a password.");
+  }
+  const cfg = getSavedFirebaseConfig();
+  if (!cfg?.apiKey || !cfg?.projectId) {
+    throw new Error("Firebase configuration is missing. Please save your config below or check js/firebase-config.js.");
+  }
+  if (!fb) {
+    await initFirebaseSync(onSyncCallback);
+  }
+  if (!fb?.mods?.authMod) {
+    throw new Error("Could not initialize Firebase Auth. Check your network connection.");
+  }
+  const cred = await fb.mods.authMod.signInWithEmailAndPassword(fb.auth, cleanEmail, cleanPw);
   fb.user = cred.user;
   return cred;
 }
 
 export async function signUpEmail(email, password) {
-  if (!email || !password) throw new Error("Please enter both email and password.");
-  if (!fb) await initFirebaseSync(onSyncCallback);
-  if (!fb) throw new Error("Firebase is not configured yet.");
-  const cred = await fb.mods.authMod.createUserWithEmailAndPassword(fb.auth, email, password);
+  const cleanEmail = (email || "").trim();
+  const cleanPw = (password || "").trim();
+  if (!cleanEmail || !cleanPw) {
+    throw new Error("Please enter both an email address and a password.");
+  }
+  const cfg = getSavedFirebaseConfig();
+  if (!cfg?.apiKey || !cfg?.projectId) {
+    throw new Error("Firebase configuration is missing. Please save your config below or check js/firebase-config.js.");
+  }
+  if (!fb) {
+    await initFirebaseSync(onSyncCallback);
+  }
+  if (!fb?.mods?.authMod) {
+    throw new Error("Could not initialize Firebase Auth. Check your network connection.");
+  }
+  const cred = await fb.mods.authMod.createUserWithEmailAndPassword(fb.auth, cleanEmail, cleanPw);
   fb.user = cred.user;
   return cred;
 }
