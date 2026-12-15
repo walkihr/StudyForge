@@ -1,3 +1,23 @@
+let mermaidPromise = null;
+let mermaidCounter = 0;
+
+async function getMermaid() {
+  if (!mermaidPromise) {
+    mermaidPromise = (async () => {
+      const mod = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+      const m = mod.default || mod;
+      m.initialize({
+        startOnLoad: false,
+        theme: "dark",
+        securityLevel: "strict",
+        fontFamily: "Inter, system-ui, sans-serif"
+      });
+      return m;
+    })();
+  }
+  return mermaidPromise;
+}
+
 export function escapeHtml(str = "") {
   return String(str)
     .replaceAll("&", "&amp;")
@@ -6,9 +26,17 @@ export function escapeHtml(str = "") {
     .replaceAll('"', "&quot;");
 }
 
+function sanitizeSvg(svgRaw = "") {
+  return String(svgRaw)
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/javascript:/gi, "");
+}
+
 /**
  * Renders Markdown (headings, multi-level nested lists, tables, callouts,
- * bold/italic, code) while shielding $...$ and $$...$$ LaTeX math.
+ * bold/italic, code, ```mermaid diagrams, ```svg graphics) while shielding
+ * $...$ and $$...$$ LaTeX math.
  */
 export function renderRichText(raw = "") {
   if (!raw) return "";
@@ -22,11 +50,20 @@ export function renderRichText(raw = "") {
     return `@@MATH_${idx}@@`;
   });
 
-  // 2. Shield fenced code blocks
+  // 2. Shield mermaid, svg, and regular fenced code blocks
   const codeBlocks = [];
-  text = text.replace(/```([\s\S]*?)```/g, (_, code) => {
+  text = text.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
     const idx = codeBlocks.length;
-    codeBlocks.push(`<pre><code>${escapeHtml(code.trim())}</code></pre>`);
+    const tag = (lang || "").toLowerCase();
+    if (tag === "mermaid") {
+      codeBlocks.push(
+        `<div class="diagram-box"><div class="mermaid-slot" data-mermaid="${escapeHtml(code.trim())}">Loading diagram...</div></div>`
+      );
+    } else if (tag === "svg") {
+      codeBlocks.push(`<div class="diagram-box svg-box">${sanitizeSvg(code.trim())}</div>`);
+    } else {
+      codeBlocks.push(`<pre><code>${escapeHtml(code.trim())}</code></pre>`);
+    }
     return `\n\n@@CODE_${idx}@@\n\n`;
   });
 
@@ -49,7 +86,7 @@ export function renderRichText(raw = "") {
 
   const lines = text.split(/\r?\n/);
   const blocks = [];
-  let listStack = []; // [{ tag: "ul"|"ol", indent: number }]
+  let listStack = [];
   let paraLines = [];
 
   const flushPara = () => {
@@ -116,12 +153,11 @@ export function renderRichText(raw = "") {
       continue;
     }
 
-    // Markdown table: header row + separator row
     if (line.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {
       flushPara();
       flushLists();
       const headers = splitTableRow(line);
-      i += 1; // skip separator
+      i += 1;
       const rows = [];
       while (i + 1 < lines.length && lines[i + 1].trim().includes("|") && !isTableSep(lines[i + 1])) {
         i += 1;
@@ -179,16 +215,45 @@ export function renderRichText(raw = "") {
 }
 
 export function typesetMath(rootEl) {
-  if (!rootEl || typeof window.renderMathInElement !== "function") return;
+  if (!rootEl) return;
+  if (typeof window.renderMathInElement === "function") {
+    try {
+      window.renderMathInElement(rootEl, {
+        delimiters: [
+          { left: "$$", right: "$$", display: true },
+          { left: "$", right: "$", display: false }
+        ],
+        throwOnError: false
+      });
+    } catch (err) {
+      console.warn("KaTeX render warning:", err);
+    }
+  }
+  renderMermaidSlots(rootEl);
+}
+
+async function renderMermaidSlots(rootEl) {
+  const slots = [...rootEl.querySelectorAll(".mermaid-slot[data-mermaid]")];
+  if (!slots.length) return;
   try {
-    window.renderMathInElement(rootEl, {
-      delimiters: [
-        { left: "$$", right: "$$", display: true },
-        { left: "$", right: "$", display: false }
-      ],
-      throwOnError: false
-    });
+    const mermaid = await getMermaid();
+    for (const slot of slots) {
+      if (!slot.isConnected) continue;
+      const code = slot.dataset.mermaid;
+      try {
+        const id = `mmd-${++mermaidCounter}`;
+        const { svg } = await mermaid.render(id, code);
+        if (slot.isConnected) {
+          slot.innerHTML = svg;
+          slot.removeAttribute("data-mermaid");
+        }
+      } catch (e) {
+        if (slot.isConnected) {
+          slot.innerHTML = `<pre><code>${escapeHtml(code)}</code></pre>`;
+        }
+      }
+    }
   } catch (err) {
-    console.warn("KaTeX render warning:", err);
+    console.warn("Mermaid load warning:", err);
   }
 }
