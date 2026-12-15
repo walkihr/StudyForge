@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>StudyForge — Interactive Learning Platform</title>
   <link rel="manifest" href="./manifest.json" />
-  <meta name="theme-color" content="#7c5cff" />
+  <meta name="theme-color" content="#c88a1e" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -17,11 +17,11 @@
 
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
+<body data-course-theme="azeroth">
   <header class="topbar">
     <div class="topbar-inner">
       <button class="brand" id="nav-home-btn" type="button">
-        <span class="brand-logo">⚡</span>
+        <span class="brand-logo">⚔️</span>
         <span class="brand-name" data-i18n="appTitle">StudyForge</span>
       </button>
 
@@ -216,17 +216,84 @@
     </div>
   </div>
 
-  <!-- Manage Chapters Modal (Move / Remove Topics) -->
-  <div class="modal-backdrop hidden" id="manage-chapters-modal">
-    <div class="modal card" style="max-width:680px;">
+  <!-- Customize Course Modal -->
+  <div class="modal-backdrop hidden" id="customize-course-modal">
+    <div class="modal card" style="max-width:560px;">
       <div class="modal-header">
-        <h2 id="manage-chapters-title">Manage Chapters</h2>
+        <h2>🎨 Customize Course</h2>
+        <button class="icon-btn" data-close-modal="customize-course-modal">✕</button>
+      </div>
+      <input type="hidden" id="cust-course-id" />
+      <div class="field">
+        <label>Course Name</label>
+        <input type="text" id="cust-title" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
+      </div>
+      <div class="field">
+        <label>Subtitle / Lecturer</label>
+        <input type="text" id="cust-subtitle" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
+      </div>
+      <div class="field">
+        <label>Icon / Emoji</label>
+        <div class="row-gap" style="margin-bottom:8px;" id="cust-emoji-row">
+          <button type="button" class="emoji-chip">⚔️</button>
+          <button type="button" class="emoji-chip">🛡️</button>
+          <button type="button" class="emoji-chip">📜</button>
+          <button type="button" class="emoji-chip">📘</button>
+          <button type="button" class="emoji-chip">📐</button>
+          <button type="button" class="emoji-chip">📊</button>
+          <button type="button" class="emoji-chip">🧠</button>
+          <button type="button" class="emoji-chip">💻</button>
+          <button type="button" class="emoji-chip">⚖️</button>
+          <button type="button" class="emoji-chip">📦</button>
+          <button type="button" class="emoji-chip">💰</button>
+          <button type="button" class="emoji-chip">∑</button>
+        </div>
+        <input type="text" id="cust-icon" maxlength="6" style="max-width:120px;" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" />
+      </div>
+      <div class="field">
+        <label>Accent Color</label>
+        <div class="swatch-row" id="cust-swatches">
+          <button type="button" class="swatch-btn" data-swatch="#c88a1e" style="background:#c88a1e;" title="Azeroth Gold"></button>
+          <button type="button" class="swatch-btn" data-swatch="#0070dd" style="background:#0070dd;" title="Alliance Blue"></button>
+          <button type="button" class="swatch-btn" data-swatch="#a335ee" style="background:#a335ee;" title="Epic Purple"></button>
+          <button type="button" class="swatch-btn" data-swatch="#16a34a" style="background:#16a34a;" title="Fel Green"></button>
+          <button type="button" class="swatch-btn" data-swatch="#ff8000" style="background:#ff8000;" title="Legendary Orange"></button>
+          <button type="button" class="swatch-btn" data-swatch="#e11d48" style="background:#e11d48;" title="Horde Crimson"></button>
+          <button type="button" class="swatch-btn" data-swatch="#0891b2" style="background:#0891b2;" title="Frost Mage"></button>
+          <input type="color" id="cust-color" value="#c88a1e" style="width:42px; height:30px; padding:2px; background:none; border:1px solid var(--border); border-radius:8px; cursor:pointer;" />
+        </div>
+      </div>
+      <div class="field">
+        <label>Course Atmosphere Theme</label>
+        <select id="cust-theme">
+          <option value="azeroth">⚔️ Azeroth (Bronze &amp; Obsidian — Default)</option>
+          <option value="aurora">✨ Arcane Aurora (Dalaran Violet &amp; Cyan)</option>
+          <option value="emerald">🌿 Emerald Dream (Deep Fel Forest)</option>
+          <option value="sunset">🔥 Silvermoon Ember (Crimson &amp; Amber)</option>
+          <option value="grid">📐 Ulduar Blueprint (Technical Grid)</option>
+          <option value="carbon">🪨 Blackrock Carbon (Minimal Dark)</option>
+        </select>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="customize-course-modal" type="button">Cancel</button>
+        <button class="btn btn-primary" id="cust-save-btn" type="button">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manage Chapters & Reset Course Modal -->
+  <div class="modal-backdrop hidden" id="manage-chapters-modal">
+    <div class="modal card" style="max-width:720px;">
+      <div class="modal-header">
+        <h2 id="manage-chapters-title">⚙️ Manage Chapters</h2>
         <button class="icon-btn" data-close-modal="manage-chapters-modal">✕</button>
       </div>
       <p class="muted" style="margin-top:0; font-size:0.86rem;">
-        Accidentally imported a chapter into the wrong course? Move it directly to another course or remove it cleanly (deletes its path nodes, flashcards, formulas &amp; exam questions).
+        Rename chapters &amp; nodes, reorder chapters, move a chapter to another course, or remove mistakes cleanly.
       </p>
       <div id="manage-chapters-body"></div>
+      <hr class="divider" />
+      <div id="manage-reset-box"></div>
     </div>
   </div>
 
