@@ -1,6 +1,7 @@
 import { t } from "../i18n.js";
 import { renderRichText, typesetMath, escapeHtml } from "../render.js";
 import { RARITY_META } from "../store.js";
+import { getRelicState } from "../relic.js";
 
 function shuffleIndices(len) {
   const arr = Array.from({ length: len }, (_, i) => i);
@@ -34,7 +35,7 @@ export function renderPathView(container, courseObj, store) {
 
     const filterBarHtml = allNodes.length
       ? `<div class="row-between card" style="margin-bottom:18px; padding:12px 16px;">
-           <span class="muted" style="font-size:0.84rem;">Click a node's loot gem to set Klausur priority</span>
+           <span class="muted" style="font-size:0.84rem;">Click a node's loot gem to set Klausur priority · ✏️ to rename</span>
            <div class="rarity-bar">
              <button class="rarity-btn r-common ${minRarity === "all" ? "active" : ""}" data-lp-rarity="all">All (${allNodes.length})</button>
              <button class="rarity-btn r-uncommon ${minRarity === "uncommon" ? "active" : ""}" data-lp-rarity="uncommon">🟢 Uncommon+</button>
@@ -56,7 +57,10 @@ export function renderPathView(container, courseObj, store) {
           <div class="card" style="margin-bottom:14px; border-left:4px solid var(--accent);">
             <div class="row-between">
               <div>
-                <h3 style="margin:0;">${escapeHtml(topic.title)}</h3>
+                <div class="row-gap">
+                  <h3 style="margin:0;">${escapeHtml(topic.title)}</h3>
+                  <button class="btn btn-ghost btn-sm" data-quick-rename-topic="${escapeHtml(topic.id)}" title="Rename Chapter">✏️</button>
+                </div>
                 <p class="muted" style="margin:4px 0 0; font-size:0.88rem;">${escapeHtml(topic.description || "")}</p>
               </div>
               <span class="badge ${topicPct === 100 ? "badge-green" : ""}">${doneInTopic}/${topicNodes.length}</span>
@@ -81,6 +85,7 @@ export function renderPathView(container, courseObj, store) {
                       </div>
                     </div>
                     <div class="row-gap" style="flex-wrap:nowrap; flex-shrink:0;">
+                      <button class="btn btn-ghost btn-sm" data-quick-rename-node="${escapeHtml(n.id)}" title="Rename Module">✏️</button>
                       <button class="rarity-btn r-${rarity} ${rarity !== "common" ? "active" : ""}" data-cycle-rarity="${escapeHtml(n.id)}" title="Click to cycle importance: ${rm.label}">${rm.icon}</button>
                       <span class="btn btn-sm ${isDone ? "btn-secondary" : "btn-primary"}">
                         ${isDone ? t(lang, "reviewNode") : t(lang, "startNode")}
@@ -102,6 +107,30 @@ export function renderPathView(container, courseObj, store) {
       btn.addEventListener("click", () => {
         minRarity = btn.dataset.lpRarity;
         drawMap();
+      });
+    });
+
+    container.querySelectorAll("[data-quick-rename-topic]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const tp = topics.find((x) => x.id === btn.dataset.quickRenameTopic);
+        if (!tp) return;
+        const nextTitle = prompt("Rename Chapter:", tp.title);
+        if (nextTitle && nextTitle.trim()) {
+          store.renameTopic(cid, tp.id, nextTitle, tp.description);
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-quick-rename-node]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const nd = allNodes.find((x) => x.id === btn.dataset.quickRenameNode);
+        if (!nd) return;
+        const nextTitle = prompt("Rename Learning Path Module:", nd.title);
+        if (nextTitle && nextTitle.trim()) {
+          store.renamePathNode(cid, nd.id, nextTitle);
+        }
       });
     });
 
@@ -157,6 +186,7 @@ function renderLessonPlayer(container, courseObj, node, store, lang, onExit) {
 
     const step = steps[entry.stepIndex];
     const rarity = store.getItemRarity(cid, node);
+    const relic = getRelicState(store.progress.xp);
     const cardRarityCls = rarity !== "common" ? `card-rarity-${rarity}` : "";
     let cardKindClass = "kind-concept";
     let bodyHtml = "";
@@ -210,6 +240,7 @@ function renderLessonPlayer(container, courseObj, node, store, lang, onExit) {
         <div class="card lesson-card ${cardKindClass} ${cardRarityCls}">
           <div class="row-between" style="margin-bottom:10px;">
             <div class="rarity-bar">${rarityControlsHtml}</div>
+            <span class="badge" title="${relic.lore}">${relic.icon} ${relic.name} (${relic.pct}%)</span>
           </div>
           ${bodyHtml}
           <div class="row-between mt-3">
