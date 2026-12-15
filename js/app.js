@@ -39,6 +39,8 @@ let studioChunks = [];
 let studioChunkIdx = 0;
 let studioCopiedSet = new Set();
 let aiAbortController = null;
+let editingTopicId = null;
+let editingNodeId = null;
 
 function applyStaticI18n() {
   const lang = store.progress.lang;
@@ -64,27 +66,40 @@ function updateSyncBadge() {
   }
 }
 
+function applyCourseAppearance(courseObj) {
+  if (courseObj) {
+    document.body.dataset.courseTheme = courseObj.course.theme || "azeroth";
+    document.documentElement.style.setProperty("--accent", courseObj.course.accentColor || "#c88a1e");
+  } else {
+    document.body.dataset.courseTheme = "azeroth";
+    document.documentElement.style.removeProperty("--accent");
+  }
+}
+
 function renderApp() {
   applyStaticI18n();
   updateSyncBadge();
   const lang = store.progress.lang;
 
   if (store.ui.view === "stats") {
+    applyCourseAppearance(null);
     renderStatsView(root, store);
     return;
   }
 
   if (store.ui.view === "course" && store.courses[store.ui.courseId]) {
     const courseObj = store.courses[store.ui.courseId];
+    applyCourseAppearance(courseObj);
     const tab = store.ui.tab;
     root.innerHTML = `
       <div class="course-header">
         <div class="row-between">
           <div class="row-gap">
             <button class="btn btn-secondary btn-sm" id="back-hub-btn">${t(lang, "backToHub")}</button>
-            <h2 style="margin:0;">${courseObj.course.icon || "📘"} ${escapeHtml(courseObj.course.title)}</h2>
+            <h2 style="margin:0;">${escapeHtml(courseObj.course.icon || "📘")} ${escapeHtml(courseObj.course.title)}</h2>
           </div>
           <div class="row-gap">
+            <button class="btn btn-secondary btn-sm" id="customize-course-btn">🎨 Customize</button>
             <button class="btn btn-secondary btn-sm" id="manage-chapters-btn">⚙️ Manage Chapters</button>
             <span class="badge badge-green">${t(lang, "noLivesBadge")}</span>
           </div>
@@ -104,7 +119,12 @@ function renderApp() {
       store.ui.activeNodeId = null;
       renderApp();
     });
+    root.querySelector("#customize-course-btn").addEventListener("click", () => {
+      openCustomizeCourseModal(courseObj.course.id);
+    });
     root.querySelector("#manage-chapters-btn").addEventListener("click", () => {
+      editingTopicId = null;
+      editingNodeId = null;
       openManageChaptersModal(courseObj.course.id);
     });
     root.querySelectorAll("[data-tab]").forEach((btn) => {
@@ -123,9 +143,11 @@ function renderApp() {
     return;
   }
 
+  applyCourseAppearance(null);
   renderLanding(root, store, {
     onLoadDemo: loadDemoCourse,
     onOpenImport: () => openModal("import-modal"),
+    onCustomizeCourse: (id) => openCustomizeCourseModal(id),
     onOpenCourse: (id) => {
       store.ui.view = "course";
       store.ui.courseId = id;
@@ -143,50 +165,152 @@ function renderApp() {
   });
 }
 
+function openCustomizeCourseModal(courseId) {
+  const c = store.courses[courseId];
+  if (!c) return;
+  document.getElementById("cust-course-id").value = courseId;
+  document.getElementById("cust-title").value = c.course.title || "";
+  document.getElementById("cust-subtitle").value = c.course.subtitle || "";
+  document.getElementById("cust-icon").value = c.course.icon || "📘";
+  const color = c.course.accentColor || "#c88a1e";
+  document.getElementById("cust-color").value = color;
+  document.getElementById("cust-theme").value = c.course.theme || "azeroth";
+  document.querySelectorAll("#cust-swatches .swatch-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.swatch.toLowerCase() === color.toLowerCase());
+  });
+  openModal("customize-course-modal");
+}
+
 function openManageChaptersModal(courseId) {
   const c = store.courses[courseId];
   if (!c) return;
   document.getElementById("manage-chapters-title").textContent = `⚙️ Chapters in "${c.course.title}"`;
   const body = document.getElementById("manage-chapters-body");
+  const resetBox = document.getElementById("manage-reset-box");
   const otherCourses = Object.values(store.courses).filter((x) => x.course.id !== courseId);
   const topics = [...(c.topics || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
   if (!topics.length) {
     body.innerHTML = `<p class="muted">No chapters in this course yet.</p>`;
   } else {
-    body.innerHTML = topics.map((tp) => {
-      const nCount = (c.learningPath || []).filter((x) => x.topicId === tp.id).length;
+    body.innerHTML = topics.map((tp, tIdx) => {
+      const topicNodes = (c.learningPath || [])
+        .filter((x) => x.topicId === tp.id)
+        .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
       const cCount = (c.flashcards || []).filter((x) => x.topicId === tp.id).length;
       const fCount = (c.formulas || []).filter((x) => x.topicId === tp.id).length;
       const eCount = (c.examQuestions || []).filter((x) => x.topicId === tp.id).length;
 
+      const isEditing = editingTopicId === tp.id;
+      const headerHtml = isEditing
+        ? `<div class="field" style="flex:1;">
+             <input type="text" data-rename-title="${escapeHtml(tp.id)}" value="${escapeHtml(tp.title)}" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore="true" />
+             <input type="text" class="mt-1" data-rename-desc="${escapeHtml(tp.id)}" value="${escapeHtml(tp.description || "")}" placeholder="Description..." autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore="true" />
+             <div class="row-gap mt-1">
+               <button class="btn btn-primary btn-sm" data-save-topic="${escapeHtml(tp.id)}" type="button">Save</button>
+               <button class="btn btn-secondary btn-sm" data-cancel-topic type="button">Cancel</button>
+             </div>
+           </div>`
+        : `<div>
+             <strong>${escapeHtml(tp.title)}</strong>
+             <div class="muted" style="font-size:0.8rem;">
+               ${topicNodes.length} path nodes · ${cCount} cards · ${fCount} formulas · ${eCount} exam Qs
+             </div>
+           </div>`;
+
       const moveHtml = otherCourses.length
         ? `<div class="row-gap" style="flex-wrap:nowrap;">
-             <select class="btn-sm" data-move-select="${escapeHtml(tp.id)}" style="width:auto; max-width:190px; padding:6px 8px;">
+             <select class="btn-sm" data-move-select="${escapeHtml(tp.id)}" style="width:auto; max-width:170px; padding:6px 8px;">
                ${otherCourses.map((oc) => `<option value="${escapeHtml(oc.course.id)}">${escapeHtml(oc.course.title)}</option>`).join("")}
              </select>
              <button class="btn btn-secondary btn-sm" data-move-btn="${escapeHtml(tp.id)}" type="button">Move →</button>
            </div>`
         : "";
 
+      const nodesHtml = topicNodes.length
+        ? `<details class="mt-1">
+             <summary class="muted" style="cursor:pointer; font-size:0.82rem;">Edit Learning Path Nodes (${topicNodes.length})</summary>
+             <div class="mt-1" style="display:flex; flex-direction:column; gap:6px;">
+               ${topicNodes.map((nd) => editingNodeId === nd.id
+                 ? `<div class="row-gap">
+                      <input type="text" style="flex:1;" data-node-title-inp="${escapeHtml(nd.id)}" value="${escapeHtml(nd.title)}" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore="true" />
+                      <button class="btn btn-primary btn-sm" data-save-node="${escapeHtml(nd.id)}" type="button">Save</button>
+                      <button class="btn btn-secondary btn-sm" data-cancel-node type="button">Cancel</button>
+                    </div>`
+                 : `<div class="row-between" style="padding:6px 10px; background:rgba(0,0,0,0.22); border-radius:8px;">
+                      <span style="font-size:0.85rem;">${escapeHtml(nd.title)}</span>
+                      <div class="row-gap">
+                        <button class="btn btn-ghost btn-sm" data-edit-node="${escapeHtml(nd.id)}" type="button">✏️</button>
+                        <button class="btn btn-ghost btn-sm" data-del-node="${escapeHtml(nd.id)}" type="button">🗑</button>
+                      </div>
+                    </div>`
+               ).join("")}
+             </div>
+           </details>`
+        : "";
+
       return `
         <div class="preview-box" style="margin:8px 0;">
           <div class="row-between">
-            <div>
-              <strong>${escapeHtml(tp.title)}</strong>
-              <div class="muted" style="font-size:0.8rem;">
-                ${nCount} path nodes · ${cCount} cards · ${fCount} formulas · ${eCount} exam Qs
-              </div>
-            </div>
+            ${headerHtml}
             <div class="row-gap">
+              <button class="btn btn-ghost btn-sm" data-up-topic="${escapeHtml(tp.id)}" ${tIdx === 0 ? "disabled" : ""} type="button" title="Move Up">▲</button>
+              <button class="btn btn-ghost btn-sm" data-down-topic="${escapeHtml(tp.id)}" ${tIdx === topics.length - 1 ? "disabled" : ""} type="button" title="Move Down">▼</button>
+              <button class="btn btn-secondary btn-sm" data-edit-topic="${escapeHtml(tp.id)}" type="button">✏️ Rename</button>
               ${moveHtml}
-              <button class="btn btn-danger btn-sm" data-del-topic="${escapeHtml(tp.id)}" type="button">🗑 Remove</button>
+              <button class="btn btn-danger btn-sm" data-del-topic="${escapeHtml(tp.id)}" type="button">🗑</button>
             </div>
           </div>
+          ${nodesHtml}
         </div>
       `;
     }).join("");
 
+    body.querySelectorAll("[data-edit-topic]").forEach((btn) => {
+      btn.addEventListener("click", () => { editingTopicId = btn.dataset.editTopic; openManageChaptersModal(courseId); });
+    });
+    body.querySelectorAll("[data-cancel-topic]").forEach((btn) => {
+      btn.addEventListener("click", () => { editingTopicId = null; openManageChaptersModal(courseId); });
+    });
+    body.querySelectorAll("[data-save-topic]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tid = btn.dataset.saveTopic;
+        const newT = body.querySelector(`[data-rename-title="${CSS.escape(tid)}"]`)?.value || "";
+        const newD = body.querySelector(`[data-rename-desc="${CSS.escape(tid)}"]`)?.value || "";
+        store.renameTopic(courseId, tid, newT, newD);
+        editingTopicId = null;
+        openManageChaptersModal(courseId);
+      });
+    });
+    body.querySelectorAll("[data-up-topic]").forEach((btn) => {
+      btn.addEventListener("click", () => { store.moveTopicOrder(courseId, btn.dataset.upTopic, -1); openManageChaptersModal(courseId); });
+    });
+    body.querySelectorAll("[data-down-topic]").forEach((btn) => {
+      btn.addEventListener("click", () => { store.moveTopicOrder(courseId, btn.dataset.downTopic, 1); openManageChaptersModal(courseId); });
+    });
+    body.querySelectorAll("[data-edit-node]").forEach((btn) => {
+      btn.addEventListener("click", () => { editingNodeId = btn.dataset.editNode; openManageChaptersModal(courseId); });
+    });
+    body.querySelectorAll("[data-cancel-node]").forEach((btn) => {
+      btn.addEventListener("click", () => { editingNodeId = null; openManageChaptersModal(courseId); });
+    });
+    body.querySelectorAll("[data-save-node]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nid = btn.dataset.saveNode;
+        const val = body.querySelector(`[data-node-title-inp="${CSS.escape(nid)}"]`)?.value || "";
+        store.renamePathNode(courseId, nid, val);
+        editingNodeId = null;
+        openManageChaptersModal(courseId);
+      });
+    });
+    body.querySelectorAll("[data-del-node]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (confirm("Delete this Learning Path node?")) {
+          store.deletePathNode(courseId, btn.dataset.delNode);
+          openManageChaptersModal(courseId);
+        }
+      });
+    });
     body.querySelectorAll("[data-del-topic]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const tid = btn.dataset.delTopic;
@@ -196,19 +320,36 @@ function openManageChaptersModal(courseId) {
         }
       });
     });
-
     body.querySelectorAll("[data-move-btn]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const tid = btn.dataset.moveBtn;
         const sel = body.querySelector(`[data-move-select="${CSS.escape(tid)}"]`);
-        const targetId = sel?.value;
-        if (targetId) {
-          store.moveTopicToCourse(courseId, tid, targetId);
+        if (sel?.value) {
+          store.moveTopicToCourse(courseId, tid, sel.value);
           openManageChaptersModal(courseId);
         }
       });
     });
   }
+
+  resetBox.innerHTML = `
+    <div style="font-size:0.88rem; margin-bottom:8px;"><strong>🔄 Reset Progress for This Course</strong> <span class="muted">(keeps content &amp; rarity tags)</span></div>
+    <div class="row-gap">
+      <button class="btn btn-secondary btn-sm" data-reset-scope="path" type="button">Reset Learning Path</button>
+      <button class="btn btn-secondary btn-sm" data-reset-scope="cards" type="button">Reset Karteikarten</button>
+      <button class="btn btn-secondary btn-sm" data-reset-scope="exam" type="button">Reset Quiz &amp; Exam Stats</button>
+      <button class="btn btn-danger btn-sm" data-reset-scope="all" type="button">Reset All Course Progress</button>
+    </div>
+  `;
+  resetBox.querySelectorAll("[data-reset-scope]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const scope = btn.dataset.resetScope;
+      if (confirm(`Reset ${scope === "all" ? "ALL progress" : scope + " progress"} for "${c.course.title}"?`)) {
+        store.resetCourseProgress(courseId, scope);
+        closeModal("manage-chapters-modal");
+      }
+    });
+  });
 
   openModal("manage-chapters-modal");
 }
@@ -499,6 +640,34 @@ function wireEvents() {
     btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
   });
 
+  // Customize Course Modal events
+  document.querySelectorAll("#cust-emoji-row .emoji-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById("cust-icon").value = btn.textContent;
+    });
+  });
+  document.querySelectorAll("#cust-swatches .swatch-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById("cust-color").value = btn.dataset.swatch;
+      document.querySelectorAll("#cust-swatches .swatch-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+    });
+  });
+  document.getElementById("cust-color")?.addEventListener("input", () => {
+    document.querySelectorAll("#cust-swatches .swatch-btn").forEach((b) => b.classList.remove("active"));
+  });
+  document.getElementById("cust-save-btn")?.addEventListener("click", () => {
+    const cid = document.getElementById("cust-course-id").value;
+    store.updateCourseMeta(cid, {
+      title: document.getElementById("cust-title").value.trim(),
+      subtitle: document.getElementById("cust-subtitle").value.trim(),
+      icon: document.getElementById("cust-icon").value.trim() || "📘",
+      accentColor: document.getElementById("cust-color").value,
+      theme: document.getElementById("cust-theme").value
+    });
+    closeModal("customize-course-modal");
+  });
+
   // Script Studio events
   document.getElementById("imp-tab-studio")?.addEventListener("click", () => switchImportTab("studio"));
   document.getElementById("imp-tab-json")?.addEventListener("click", () => switchImportTab("json"));
@@ -559,7 +728,6 @@ function wireEvents() {
     if (studioChunkIdx < studioChunks.length - 1) { studioChunkIdx += 1; renderStudioChunkUi(); }
   });
 
-  // Direct AI Settings events
   document.getElementById("ai-provider")?.addEventListener("change", (e) => {
     const p = e.target.value;
     const preset = AI_PRESETS[p] || AI_PRESETS.gemini;
