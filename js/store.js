@@ -27,6 +27,8 @@ function defaultProgress() {
     examHistory: [],
     daily: {},
     deletedCourses: {},
+    klausurFlags: {},
+    resetAt: { _global: 0 },
     updatedAt: 0
   };
 }
@@ -55,40 +57,77 @@ function mergeProgress(localRaw, remoteRaw) {
   const local = { ...defaultProgress(), ...(localRaw || {}) };
   const remote = { ...defaultProgress(), ...(remoteRaw || {}) };
 
-  const completedNodes = { ...(local.completedNodes || {}) };
-  for (const [cid, rMap] of Object.entries(remote.completedNodes || {})) {
-    completedNodes[cid] = { ...(completedNodes[cid] || {}) };
-    for (const [nid, ts] of Object.entries(rMap || {})) {
-      completedNodes[cid][nid] = Math.max(completedNodes[cid][nid] || 0, ts || 0);
-    }
+  const lGlobalReset = local.resetAt?._global || 0;
+  const rGlobalReset = remote.resetAt?._global || 0;
+  if (lGlobalReset > rGlobalReset) return local;
+  if (rGlobalReset > lGlobalReset) return remote;
+
+  const resetAt = { _global: lGlobalReset, ...(local.resetAt || {}) };
+  for (const [cid, ts] of Object.entries(remote.resetAt || {})) {
+    if (cid !== "_global") resetAt[cid] = Math.max(resetAt[cid] || 0, ts || 0);
   }
 
-  const flashcards = { ...(local.flashcards || {}) };
-  for (const [cid, rMap] of Object.entries(remote.flashcards || {})) {
-    flashcards[cid] = { ...(flashcards[cid] || {}) };
-    for (const [fcId, rCard] of Object.entries(rMap || {})) {
-      const lCard = flashcards[cid][fcId];
-      if (!lCard || (rCard?.lastReviewed || 0) >= (lCard?.lastReviewed || 0)) {
-        flashcards[cid][fcId] = rCard;
+  const allCids = new Set([
+    ...Object.keys(local.completedNodes || {}),
+    ...Object.keys(remote.completedNodes || {}),
+    ...Object.keys(local.flashcards || {}),
+    ...Object.keys(remote.flashcards || {}),
+    ...Object.keys(local.topicStats || {}),
+    ...Object.keys(remote.topicStats || {})
+  ]);
+
+  const completedNodes = {};
+  const flashcards = {};
+  const topicStats = {};
+
+  for (const cid of allCids) {
+    const lCourseReset = local.resetAt?.[cid] || 0;
+    const rCourseReset = remote.resetAt?.[cid] || 0;
+    const maxReset = resetAt[cid] || 0;
+    const useLocal = lCourseReset >= maxReset;
+    const useRemote = rCourseReset >= maxReset;
+
+    completedNodes[cid] = {};
+    if (useLocal) Object.assign(completedNodes[cid], local.completedNodes?.[cid] || {});
+    if (useRemote) {
+      for (const [nid, ts] of Object.entries(remote.completedNodes?.[cid] || {})) {
+        if ((ts || 0) >= maxReset) {
+          completedNodes[cid][nid] = Math.max(completedNodes[cid][nid] || 0, ts || 0);
+        }
       }
     }
-  }
 
-  const topicStats = { ...(local.topicStats || {}) };
-  for (const [cid, rMap] of Object.entries(remote.topicStats || {})) {
-    topicStats[cid] = { ...(topicStats[cid] || {}) };
-    for (const [tid, rStat] of Object.entries(rMap || {})) {
-      const lStat = topicStats[cid][tid];
-      if (!lStat || (rStat?.total || 0) >= (lStat?.total || 0)) {
-        topicStats[cid][tid] = rStat;
+    flashcards[cid] = {};
+    if (useLocal) Object.assign(flashcards[cid], local.flashcards?.[cid] || {});
+    if (useRemote) {
+      for (const [fcId, rCard] of Object.entries(remote.flashcards?.[cid] || {})) {
+        if ((rCard?.lastReviewed || 0) >= maxReset) {
+          const lCard = flashcards[cid][fcId];
+          if (!lCard || (rCard?.lastReviewed || 0) >= (lCard?.lastReviewed || 0)) {
+            flashcards[cid][fcId] = rCard;
+          }
+        }
+      }
+    }
+
+    topicStats[cid] = {};
+    if (useLocal) Object.assign(topicStats[cid], local.topicStats?.[cid] || {});
+    if (useRemote) {
+      for (const [tid, rStat] of Object.entries(remote.topicStats?.[cid] || {})) {
+        const lStat = topicStats[cid][tid];
+        if (!lStat || (rStat?.total || 0) >= (lStat?.total || 0)) {
+          topicStats[cid][tid] = rStat;
+        }
       }
     }
   }
 
   const examMap = new Map();
-  for (const e of local.examHistory || []) examMap.set(e.id, e);
+  for (const e of local.examHistory || []) {
+    if ((e.date || 0) >= (resetAt[e.courseId] || 0)) examMap.set(e.id, e);
+  }
   for (const e of remote.examHistory || []) {
-    if (!examMap.has(e.id)) examMap.set(e.id, e);
+    if ((e.date || 0) >= (resetAt[e.courseId] || 0) && !examMap.has(e.id)) examMap.set(e.id, e);
   }
   const examHistory = Array.from(examMap.values()).sort((a, b) => (a.date || 0) - (b.date || 0));
 
@@ -113,6 +152,14 @@ function mergeProgress(localRaw, remoteRaw) {
     }
   }
 
+  const klausurFlags = { ...(local.klausurFlags || {}) };
+  const preferRemoteFlags = (remote.updatedAt || 0) > (local.updatedAt || 0);
+  for (const [cid, rMap] of Object.entries(remote.klausurFlags || {})) {
+    klausurFlags[cid] = preferRemoteFlags
+      ? { ...(klausurFlags[cid] || {}), ...(rMap || {}) }
+      : { ...(rMap || {}), ...(klausurFlags[cid] || {}) };
+  }
+
   const deletedCourses = { ...(local.deletedCourses || {}) };
   for (const [cid, ts] of Object.entries(remote.deletedCourses || {})) {
     deletedCourses[cid] = Math.max(deletedCourses[cid] || 0, ts || 0);
@@ -128,6 +175,8 @@ function mergeProgress(localRaw, remoteRaw) {
     examHistory,
     daily,
     deletedCourses,
+    klausurFlags,
+    resetAt,
     updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0)
   };
 }
@@ -283,13 +332,13 @@ class Store {
       this.progress = mergeProgress(this.progress, remote.progress);
       this.saveLocal();
     }
-    await pushProgressCloud(this.progress);
+    await pushProgressCloud(this.progress, true);
 
     this.emit("user");
     return { localCount: Object.keys(this.courses).length };
   }
 
-  touchProgress(scheduleCloud = true, emitRender = true, immediateCloud = false) {
+  touchProgress(scheduleCloud = true, emitRender = true, immediateCloud = false, replaceCloud = false) {
     this.progress.updatedAt = Date.now();
     this.saveLocal();
     if (emitRender) this.emit("user");
@@ -297,11 +346,11 @@ class Store {
       clearTimeout(this.syncTimer);
       if (immediateCloud) {
         this.syncTimer = null;
-        pushProgressCloud(this.progress).catch(console.warn);
+        pushProgressCloud(this.progress, replaceCloud).catch(console.warn);
       } else {
         this.syncTimer = setTimeout(() => {
           this.syncTimer = null;
-          pushProgressCloud(this.progress).catch(console.warn);
+          pushProgressCloud(this.progress, replaceCloud).catch(console.warn);
         }, 400);
       }
     }
@@ -345,6 +394,56 @@ class Store {
     this.saveLocal();
     pushCourseCloud(courseObj).catch(console.warn);
     this.emit("user");
+  }
+
+  updateCourseMeta(courseId, metaPatch) {
+    const c = this.courses[courseId];
+    if (!c) return;
+    this.upsertCourse({
+      ...c,
+      course: { ...c.course, ...metaPatch, id: courseId },
+      updatedAt: Date.now()
+    });
+  }
+
+  renameTopic(courseId, topicId, newTitle, newDesc) {
+    const c = this.courses[courseId];
+    if (!c) return;
+    const topics = (c.topics || []).map((tp) =>
+      tp.id === topicId
+        ? { ...tp, title: newTitle.trim() || tp.title, description: newDesc !== undefined ? newDesc.trim() : tp.description }
+        : tp
+    );
+    this.upsertCourse({ ...c, topics, updatedAt: Date.now() });
+  }
+
+  moveTopicOrder(courseId, topicId, delta) {
+    const c = this.courses[courseId];
+    if (!c) return;
+    const sorted = [...(c.topics || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+    const idx = sorted.findIndex((tp) => tp.id === topicId);
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= sorted.length) return;
+    [sorted[idx], sorted[target]] = [sorted[target], sorted[idx]];
+    const reindexed = sorted.map((tp, i) => ({ ...tp, order: i + 1 }));
+    this.upsertCourse({ ...c, topics: reindexed, updatedAt: Date.now() });
+  }
+
+  renamePathNode(courseId, nodeId, newTitle) {
+    const c = this.courses[courseId];
+    if (!c) return;
+    const learningPath = (c.learningPath || []).map((n) =>
+      n.id === nodeId ? { ...n, title: newTitle.trim() || n.title } : n
+    );
+    this.upsertCourse({ ...c, learningPath, updatedAt: Date.now() });
+  }
+
+  deletePathNode(courseId, nodeId) {
+    const c = this.courses[courseId];
+    if (!c) return;
+    const learningPath = (c.learningPath || []).filter((n) => n.id !== nodeId);
+    if (this.ui.activeNodeId === nodeId) this.ui.activeNodeId = null;
+    this.upsertCourse({ ...c, learningPath, updatedAt: Date.now() });
   }
 
   removeTopicFromCourse(courseId, topicId) {
@@ -408,6 +507,7 @@ class Store {
     delete this.progress.completedNodes[courseId];
     delete this.progress.flashcards[courseId];
     delete this.progress.topicStats[courseId];
+    if (this.progress.klausurFlags) delete this.progress.klausurFlags[courseId];
     this.progress.examHistory = (this.progress.examHistory || []).filter((e) => e.courseId !== courseId);
     if (!this.progress.deletedCourses) this.progress.deletedCourses = {};
     this.progress.deletedCourses[courseId] = Date.now();
@@ -416,7 +516,60 @@ class Store {
       this.ui.courseId = null;
     }
     deleteCourseCloud(courseId).catch(console.warn);
-    this.touchProgress(true, true, true);
+    this.touchProgress(true, true, true, true);
+  }
+
+  isKlausurRelevant(courseId, item) {
+    if (!item) return false;
+    const explicit = this.progress.klausurFlags?.[courseId]?.[item.id];
+    if (typeof explicit === "boolean") return explicit;
+    return (item.tags || []).some((tg) => /klausur/i.test(String(tg)));
+  }
+
+  toggleKlausurFlag(courseId, item) {
+    if (!item) return false;
+    if (!this.progress.klausurFlags) this.progress.klausurFlags = {};
+    if (!this.progress.klausurFlags[courseId]) this.progress.klausurFlags[courseId] = {};
+    const next = !this.isKlausurRelevant(courseId, item);
+    this.progress.klausurFlags[courseId][item.id] = next;
+    this.touchProgress(true, false, false);
+    return next;
+  }
+
+  resetCourseProgress(courseId, scope = "all") {
+    const now = Date.now();
+    if (!this.progress.resetAt) this.progress.resetAt = { _global: 0 };
+    this.progress.resetAt[courseId] = now;
+
+    if (scope === "path" || scope === "all") {
+      if (this.progress.completedNodes) delete this.progress.completedNodes[courseId];
+      this.ui.activeNodeId = null;
+    }
+    if (scope === "cards" || scope === "all") {
+      if (this.progress.flashcards) delete this.progress.flashcards[courseId];
+    }
+    if (scope === "exam" || scope === "all") {
+      if (this.progress.topicStats) delete this.progress.topicStats[courseId];
+      this.progress.examHistory = (this.progress.examHistory || []).filter((e) => e.courseId !== courseId);
+    }
+    this.touchProgress(true, true, true, true);
+  }
+
+  resetAllProgress() {
+    const now = Date.now();
+    const keepLang = this.progress.lang;
+    const keepDeleted = this.progress.deletedCourses || {};
+    const keepFlags = this.progress.klausurFlags || {};
+    this.progress = {
+      ...defaultProgress(),
+      lang: keepLang,
+      deletedCourses: keepDeleted,
+      klausurFlags: keepFlags,
+      resetAt: { _global: now },
+      updatedAt: now
+    };
+    this.ui.activeNodeId = null;
+    this.touchProgress(true, true, true, true);
   }
 
   completePathNode(courseId, nodeId, xpGain = 50) {
