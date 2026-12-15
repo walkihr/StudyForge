@@ -1,10 +1,12 @@
 import { t } from "../i18n.js";
 import { getCardMaturity } from "../srs.js";
+import { getRelicState, renderRelicSvg, RELIC_STAGES } from "../relic.js";
 
 export function renderStatsView(container, store) {
   const lang = store.progress.lang;
   const daily = store.progress.daily || {};
   const courses = Object.values(store.courses);
+  const relic = getRelicState(store.progress.xp);
 
   let totalMinutes = 0;
   let totalAnswered = 0;
@@ -32,20 +34,11 @@ export function renderStatsView(container, store) {
   }
   const totalCards = maturity.new + maturity.learning + maturity.mature;
 
-  const topicRows = [];
-  for (const c of courses) {
-    const tStats = store.progress.topicStats?.[c.course.id] || {};
-    for (const tp of c.topics || []) {
-      const s = tStats[tp.id];
-      if (s && s.total > 0) {
-        topicRows.push({
-          label: `${c.course.icon || ""} ${tp.title}`,
-          pct: Math.round((s.correct / s.total) * 100),
-          detail: `${s.correct}/${s.total}`
-        });
-      }
-    }
-  }
+  const milestonesHtml = RELIC_STAGES.map((st, idx) => {
+    const done = relic.totalXp >= st.maxXp;
+    const cur = idx === relic.stageIndex;
+    return `<span class="badge ${done ? "badge-green" : cur ? "badge-amber" : ""}" title="${st.minXp} XP">${st.icon} ${st.name}</span>`;
+  }).join("");
 
   container.innerHTML = `
     <div class="row-between" style="margin-bottom:18px;">
@@ -78,15 +71,22 @@ export function renderStatsView(container, store) {
     </div>
 
     <div class="stats-grid">
-      <div class="card">
-        <h3 style="margin-top:0;">${t(lang, "statsAccuracyTopic")}</h3>
-        ${topicRows.length
-          ? topicRows.map((r) => `
-              <div class="bar-row">
-                <div class="bar-row-head"><span>${r.label}</span><strong>${r.pct}% (${r.detail})</strong></div>
-                <div class="progress-track"><div class="progress-fill" style="width:${r.pct}%"></div></div>
-              </div>`).join("")
-          : `<p class="muted">${t(lang, "noDataYet")}</p>`}
+      <div class="card" style="border-color:rgba(255,209,0,0.35); background:linear-gradient(180deg, rgba(200,138,30,0.10), var(--bg-card) 140px);">
+        <div class="row-between">
+          <h3 style="margin:0; color:var(--gold);">${relic.icon} ${relic.phase === "hearthstone" ? "Carving Your Hearthstone" : "Growing the World Tree"}</h3>
+          <span class="badge">${relic.name}</span>
+        </div>
+        <div style="text-align:center; margin:8px 0;">${renderRelicSvg(store.progress.xp)}</div>
+        <p class="muted" style="text-align:center; font-size:0.88rem; margin:0 0 12px;">${relic.lore}</p>
+        <div class="row-between" style="font-size:0.82rem; margin-bottom:4px;">
+          <span>Stage Progress: <strong>${relic.currentInStage} / ${relic.neededForStage} XP</strong></span>
+          <span><strong>${relic.xpToNext} XP</strong> to next stage</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width:${relic.pct}%"></div></div>
+        <details class="mt-2">
+          <summary class="muted" style="cursor:pointer; font-size:0.82rem;">View Forge Milestones (Hearthstone → World Tree)</summary>
+          <div class="row-gap mt-1">${milestonesHtml}</div>
+        </details>
       </div>
 
       <div class="card">
@@ -95,8 +95,8 @@ export function renderStatsView(container, store) {
           ? `<p class="muted">${t(lang, "noDataYet")}</p>`
           : `
             <div class="progress-track" style="height:18px; display:flex;">
-              <div style="width:${(maturity.mature / totalCards) * 100}%; background:var(--green);"></div>
-              <div style="width:${(maturity.learning / totalCards) * 100}%; background:var(--amber);"></div>
+              <div style="width:${(maturity.mature / totalCards) * 100}%; background:var(--wow-uncommon);"></div>
+              <div style="width:${(maturity.learning / totalCards) * 100}%; background:var(--wow-legendary);"></div>
               <div style="width:${(maturity.new / totalCards) * 100}%; background:#334155;"></div>
             </div>
             <div class="row-gap mt-2">
@@ -126,7 +126,7 @@ export function renderStatsView(container, store) {
         <div>
           <h3 style="margin:0; color:#fca5a5;">🔄 Reset Global Progress</h3>
           <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">
-            Clears XP, streaks, heatmap, completed nodes, flashcard schedules &amp; exam history across all devices. Keeps your imported courses &amp; ⭐ flags.
+            Clears XP, streaks, heatmap, completed nodes, flashcard schedules &amp; exam history across all devices. Keeps your imported courses &amp; loot rarity tags.
           </p>
         </div>
         <button class="btn btn-danger" id="stats-reset-all-btn" type="button">Reset All Progress</button>
@@ -175,10 +175,10 @@ function buildExamTrendSvg(exams, lang) {
   const line = pts.map((p) => `${p.x},${p.y}`).join(" ");
   return `
     <svg viewBox="0 0 ${w} ${h}" style="width:100%; max-height:170px;">
-      <line x1="${pad}" y1="${h - pad}" x2="${w - pad}" y2="${h - pad}" stroke="#263046" />
-      <line x1="${pad}" y1="${pad}" x2="${w - pad}" y2="${pad}" stroke="#263046" stroke-dasharray="4 4" />
-      <polyline fill="none" stroke="#7c5cff" stroke-width="3" points="${line}" />
-      ${pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="5" fill="#38bdf8"><title>${p.pct}%</title></circle>`).join("")}
+      <line x1="${pad}" y1="${h - pad}" x2="${w - pad}" y2="${h - pad}" stroke="#3d3528" />
+      <line x1="${pad}" y1="${pad}" x2="${w - pad}" y2="${pad}" stroke="#3d3528" stroke-dasharray="4 4" />
+      <polyline fill="none" stroke="#c88a1e" stroke-width="3" points="${line}" />
+      ${pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="5" fill="#ffd100"><title>${p.pct}%</title></circle>`).join("")}
     </svg>
   `;
 }
