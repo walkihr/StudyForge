@@ -23,20 +23,18 @@ export function renderStatsView(container, store) {
   const exams = store.progress.examHistory || [];
   const avgExam = exams.length ? `${Math.round(exams.reduce((s, e) => s + e.pct, 0) / exams.length)}%` : "—";
 
-  // Card maturity counts across all courses
   const maturity = { new: 0, learning: 0, mature: 0 };
   for (const c of courses) {
-    const map = store.progress.flashcards[c.course.id] || {};
+    const map = store.progress.flashcards?.[c.course.id] || {};
     for (const fc of c.flashcards || []) {
       maturity[getCardMaturity(map[fc.id])] += 1;
     }
   }
   const totalCards = maturity.new + maturity.learning + maturity.mature;
 
-  // Topic accuracy rows
   const topicRows = [];
   for (const c of courses) {
-    const tStats = store.progress.topicStats[c.course.id] || {};
+    const tStats = store.progress.topicStats?.[c.course.id] || {};
     for (const tp of c.topics || []) {
       const s = tStats[tp.id];
       if (s && s.total > 0) {
@@ -122,13 +120,31 @@ export function renderStatsView(container, store) {
       <h3 style="margin-top:0;">${t(lang, "statsExamTrend")}</h3>
       ${buildExamTrendSvg(exams, lang)}
     </div>
+
+    <div class="card mt-2" style="border-color:rgba(239,68,68,0.35);">
+      <div class="row-between">
+        <div>
+          <h3 style="margin:0; color:#fca5a5;">🔄 Reset Global Progress</h3>
+          <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">
+            Clears XP, streaks, heatmap, completed nodes, flashcard schedules &amp; exam history across all devices. Keeps your imported courses &amp; ⭐ flags.
+          </p>
+        </div>
+        <button class="btn btn-danger" id="stats-reset-all-btn" type="button">Reset All Progress</button>
+      </div>
+    </div>
   `;
+
+  container.querySelector("#stats-reset-all-btn")?.addEventListener("click", () => {
+    if (confirm("Reset ALL study progress, XP, streaks, flashcards, and exam history across all devices? (Your courses will stay intact.)")) {
+      store.resetAllProgress();
+    }
+  });
 }
 
 function buildHeatmapHtml(daily) {
   const cells = [];
   const today = new Date();
-  const totalDays = 112; // 16 weeks
+  const totalDays = 112;
   for (let i = totalDays - 1; i >= 0; i--) {
     const d = new Date(today);
     d.setDate(today.getDate() - i);
